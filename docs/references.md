@@ -4,7 +4,7 @@
 |---|---|---|
 | ENMO (norme − 1 g, négatifs ramenés à 0) | — | van Hees et al. 2013, PLoS One. https://doi.org/10.1371/journal.pone.0061691 |
 | Autocalibration sur la gravité | fenêtres de 10 s, écart-type < 13 mg | van Hees et al. 2014, J Appl Physiol. https://doi.org/10.1152/japplphysiol.00421.2014 |
-| Non-port (règle écart-type / étendue) | fenêtres de 60 min par pas de 15 min ; < 13 mg ou < 50 mg sur ≥ 2 axes | valeurs par défaut de GGIR ; méthode décrite par van Hees (supplément de l'article de 2013) |
+| Non-port (règle écart-type / étendue) | fenêtres de 60 min par pas de 15 min ; étendue < 50 mg et écart-type < 13 mg sur ≥ 2 axes | valeurs par défaut de GGIR ; méthode décrite par van Hees (supplément de l'article de 2013) |
 | Seuils ENMO hanche, adultes | sédentaire < 47,4 mg ; modéré ≥ 69,1 mg ; vigoureux ≥ 258,7 mg (ActiGraph) | Hildebrand et al. 2014, Med Sci Sports Exerc. https://doi.org/10.1249/MSS.0000000000000289 et Hildebrand et al. 2017, Scand J Med Sci Sports. https://doi.org/10.1111/sms.12795 |
 | Seuils ENMO poignet, adultes | 44,8 / 100,6 / 428,8 mg | idem |
 | MAD (époques de 6 s, capteur de hanche) | modéré ≥ 91 mg (3 MET) ; vigoureux ≥ 414 mg (6 MET) | Vähä-Ypyä et al. 2015, PLoS One. https://doi.org/10.1371/journal.pone.0134813 |

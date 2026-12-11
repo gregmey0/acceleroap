@@ -10,12 +10,12 @@ NOMS_INTENSITE = {SED: "sedentaire", LEG: "leger", MOD: "modere", VIG: "vigoureu
 
 # --------------------------------------------------------------------------- non-port
 def nonwear_minutes(m: pd.DataFrame, cfg: dict) -> np.ndarray:
-    """Règle de van Hees (GGIR) appliquée sur des fenêtres glissantes.
+    """Règle de van Hees, telle que codée dans GGIR (detect_nonwear_clipping.R).
 
     Une fenêtre de `fenetre_min` minutes (avancée par pas de `pas_min`) est
-    déclarée non portée si au moins `axes_min` axes ont un écart-type inférieur
-    à `sd_mg` ou au moins `axes_min` axes ont une étendue inférieure à
-    `etendue_mg`. Toutes les minutes de la fenêtre sont alors marquées.
+    déclarée non portée si, sur au moins `axes_min` axes, l'étendue est
+    inférieure à `etendue_mg` ET l'écart-type inférieur à `sd_mg`. Toutes les
+    minutes de la fenêtre sont alors marquées.
     Renvoie un booléen par minute (False pour les minutes sans données).
     """
     p = cfg["non_port"]
@@ -41,18 +41,16 @@ def nonwear_minutes(m: pd.DataFrame, cfg: dict) -> np.ndarray:
         nn = cs["n"][b] - cs["n"][a]
         if nn < 0.5 * (b - a) * 60 * cfg["signal"]["frequence_hz"]:
             continue  # fenêtre trop peu renseignée : on ne conclut pas
-        low_sd = low_rng = 0
+        still_axes = 0
         for ax in "xyz":
             s = cs[f"s{ax}"][b] - cs[f"s{ax}"][a]
             q = cs[f"q{ax}"][b] - cs[f"q{ax}"][a]
             var = max(q / nn - (s / nn) ** 2, 0.0) * nn / max(nn - 1, 1)
-            if np.sqrt(var) < p["sd_mg"]:
-                low_sd += 1
             with np.errstate(invalid="ignore"):
                 rng = np.nanmax(maxs[ax][a:b]) - np.nanmin(mins[ax][a:b])
-            if rng < p["etendue_mg"]:
-                low_rng += 1
-        if low_sd >= p["axes_min"] or low_rng >= p["axes_min"]:
+            if rng < p["etendue_mg"] and np.sqrt(var) < p["sd_mg"]:
+                still_axes += 1
+        if still_axes >= p["axes_min"]:
             nonwear[a:b] = True
     return nonwear & has
 

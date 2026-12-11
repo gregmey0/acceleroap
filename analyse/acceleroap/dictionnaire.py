@@ -27,7 +27,7 @@ def dictionary_frame(cfg: dict) -> pd.DataFrame:
         ("date", "AAAA-MM-JJ", "Jour (heure locale du fuseau enregistré par l'appli)", ""),
         ("duree_enregistree_min", "min", "Minutes avec données dans la période analysée", ""),
         ("duree_port_min", "min", "Minutes portées (données présentes, hors non-port, dans la période)", ""),
-        ("duree_non_port_min", "min", "Minutes classées non portées (règle écart-type/étendue sur fenêtres glissantes)", "vanhees2013"),
+        ("duree_non_port_min", "min", "Minutes classées non portées : fenêtres de 60 min où, sur au moins 2 axes, étendue < 50 mg et écart-type < 13 mg (règle de GGIR)", "vanhees2013"),
         ("duree_telephone_pose_min", "min", "Dont minutes « téléphone posé » : écart-type proche du bruit du capteur pendant ≥ 10 min (règle propre au téléphone, à valider)", ""),
         ("pct_port", "%", "Part du temps enregistré qui est porté", ""),
         ("debut / fin", "HH:MM", "Première et dernière minute enregistrées dans la période", ""),

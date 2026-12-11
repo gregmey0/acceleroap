@@ -18,8 +18,8 @@ classification_s = 60      # époque sur laquelle on classe l'intensité : 5 ou 
 mad_s = 6                  # MAD calculée sur des époques de 6 s (Vähä-Ypyä 2015)
 
 [non_port]
-# Règle de van Hees (défaut GGIR) : une fenêtre est « non portée » si au moins
-# `axes_min` axes ont un écart-type < sd_mg OU une étendue < etendue_mg.
+# Règle de van Hees (défaut GGIR) : une fenêtre est « non portée » si, sur au
+# moins `axes_min` axes, l'étendue est < etendue_mg ET l'écart-type < sd_mg.
 fenetre_min = 60
 pas_min = 15
 sd_mg = 13.0
