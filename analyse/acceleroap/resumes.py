@@ -173,6 +173,8 @@ def summarize_day(m: pd.DataFrame, short: pd.DataFrame, cfg: dict, use_posture: 
                                c["posture"]["inclinaison_assis_deg"])
         res["temps_assis_min"] = int(((post == 1) & valid).sum())
         res["temps_debout_marche_min"] = int(((post == 0) & valid).sum())
+        # debout sans bouger : cuisse verticale et intensité sédentaire (ENMO sous le seuil léger)
+        res["temps_debout_immobile_min"] = int(((post == 0) & valid & (cls_min == SED)).sum())
         trans = 0
         for i in range(1, len(post)):
             if valid[i] and valid[i - 1] and post[i - 1] == 1 and post[i] == 0:

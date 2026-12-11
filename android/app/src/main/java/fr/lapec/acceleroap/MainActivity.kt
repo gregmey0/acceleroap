@@ -8,6 +8,7 @@ import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -76,6 +77,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -126,6 +128,12 @@ private fun mb(bytes: Long?): String =
 
 private fun hoursMinutes(min: Int): String = if (min < 60) "$min min" else "${min / 60} h ${"%02d".format(min % 60)}"
 
+private fun pct(v: Double): String = "${(v * 100).roundToInt()} %"
+
+private fun minSec(s: Long): String = if (s < 60) "$s s" else "${s / 60} min ${"%02d".format(s % 60)} s"
+
+private val OK_GREEN = Color(0xFF2E7D32)
+
 // ----------------------------------------------------------------------------- application
 @Composable
 fun App() {
@@ -144,7 +152,7 @@ fun App() {
         if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
     var tab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Aujourd'hui" to "◉", "Historique" to "☰", "Export" to "⇪", "Réglages" to "⚙")
+    val tabs = listOf("Aujourd'hui" to "◉", "Historique" to "☰", "Export" to "⇪", "Fiabilité" to "✓", "Réglages" to "⚙")
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -161,9 +169,10 @@ fun App() {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> TodayScreen(prefs, storage)
+                0 -> TodayScreen(prefs, storage) { tab = 3 }
                 1 -> HistoryScreen(prefs, storage)
                 2 -> ExportScreen(prefs, storage)
+                3 -> ReliabilityScreen(prefs)
                 else -> SettingsScreen(prefs, storage)
             }
         }
@@ -172,9 +181,13 @@ fun App() {
 
 // ----------------------------------------------------------------------------- aujourd'hui
 @Composable
-fun TodayScreen(prefs: Prefs, storage: Storage) {
+fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
     val ctx = LocalContext.current
     val recording by LiveState.recording.collectAsState()
+    val testRunning by LiveState.testMode.collectAsState()
+    val hourCoverage by LiveState.lastHourCoverage.collectAsState()
+    val relaunches by LiveState.sensorRelaunches.collectAsState()
+    var askBattery by remember { mutableStateOf(false) }
     val since by LiveState.since.collectAsState()
     val until by LiveState.until.collectAsState()
     val liveToday by LiveState.today.collectAsState()
@@ -197,11 +210,27 @@ fun TodayScreen(prefs: Prefs, storage: Storage) {
         Text(formatDate(today), style = MaterialTheme.typography.headlineSmall)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (recording) {
+                if (recording && testRunning) {
+                    Text("Test de fiabilité en cours", fontWeight = FontWeight.Medium)
+                    Text("Fin du test à ${hhmm(until)} : voir l'onglet Fiabilité.",
+                        style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { RecordingService.stop(ctx) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Arrêter le test")
+                    }
+                } else if (recording) {
                     Text("Enregistrement en cours depuis ${hhmm(since)}", fontWeight = FontWeight.Medium)
                     Text("Arrêt automatique à ${hhmm(until)}", style = MaterialTheme.typography.bodySmall)
                     if (lastSample > 0) {
                         Text("Dernière mesure reçue : ${hhmm(lastSample)}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (hourCoverage >= 0) {
+                        Text("Mesures reçues sur la dernière heure : ${pct(hourCoverage)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hourCoverage >= 0.95) OK_GREEN else MaterialTheme.colorScheme.error)
+                    }
+                    if (relaunches > 0) {
+                        Text("Capteur relancé automatiquement $relaunches fois",
                             style = MaterialTheme.typography.bodySmall)
                     }
                     OutlinedButton(onClick = { RecordingService.stop(ctx) }, modifier = Modifier.fillMaxWidth()) {
@@ -226,7 +255,11 @@ fun TodayScreen(prefs: Prefs, storage: Storage) {
                         "${prefs.maxHours} h.", style = MaterialTheme.typography.bodySmall)
                     Button(
                         onClick = {
-                            if (prefs.participant.isBlank()) askId = true else RecordingService.start(ctx)
+                            when {
+                                prefs.participant.isBlank() -> askId = true
+                                !DeviceCheck.ignoringBatteryOptimizations(ctx) -> askBattery = true
+                                else -> RecordingService.start(ctx)
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Démarrer l'enregistrement") }
@@ -234,6 +267,17 @@ fun TodayScreen(prefs: Prefs, storage: Storage) {
             }
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        if (!recording && !prefs.lastTestPassed) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Téléphone pas encore vérifié", fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.error)
+                    Text("Avant la première journée de mesure, faites les réglages et le test de " +
+                        "l'onglet Fiabilité (une seule fois).", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onOpenReliability) { Text("Ouvrir l'onglet Fiabilité") }
+                }
+            }
+        }
 
         if (prefs.showResults) {
             val goal = prefs.stepGoal.coerceAtLeast(1)
@@ -269,6 +313,29 @@ fun TodayScreen(prefs: Prefs, storage: Storage) {
         Text("Gardez le téléphone sur vous toute la journée, de préférence dans la poche avant " +
             "du pantalon. Posé sur une table, il ne mesure plus votre activité.",
             style = MaterialTheme.typography.bodySmall)
+    }
+    if (askBattery) {
+        AlertDialog(
+            onDismissRequest = { askBattery = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    askBattery = false
+                    DeviceCheck.requestIgnoreBatteryOptimizations(ctx)
+                }) { Text("Autoriser") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    askBattery = false
+                    RecordingService.start(ctx)
+                }) { Text("Démarrer quand même") }
+            },
+            title = { Text("Enregistrement fiable") },
+            text = {
+                Text("AccéléroAP doit pouvoir fonctionner en arrière-plan toute la journée. Touchez " +
+                    "« Autoriser », puis « Autoriser » dans la fenêtre du téléphone, et relancez " +
+                    "l'enregistrement.")
+            },
+        )
     }
     if (askId) {
         AlertDialog(
@@ -638,16 +705,12 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
         HorizontalDivider()
         OutlinedButton(
             onClick = {
-                try {
-                    ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                } catch (_: Exception) {
-                }
+                DeviceCheck.requestIgnoreBatteryOptimizations(ctx)
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Réglages d'optimisation de la batterie") }
-        Text("Pour un enregistrement fiable, retirez AccéléroAP de l'optimisation de la batterie : " +
-            "certaines marques (Xiaomi, Huawei, Samsung…) arrêtent sinon l'enregistrement.",
-            style = MaterialTheme.typography.bodySmall)
+        ) { Text("Autoriser l'enregistrement en arrière-plan") }
+        Text("Les autres réglages propres à la marque du téléphone, et le test de fiabilité, sont " +
+            "dans l'onglet Fiabilité.", style = MaterialTheme.typography.bodySmall)
         val info = sensorInfo.ifBlank {
             val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
             val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true)
@@ -657,5 +720,148 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
         }
         Text("Capteur : $info", style = MaterialTheme.typography.bodySmall)
         Text("Dossier des données : ${storage.root.absolutePath}", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+// ----------------------------------------------------------------------------- fiabilité
+@Composable
+private fun CheckRow(ok: Boolean, label: String, actionLabel: String? = null, action: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (ok) "✓" else "✗", color = if (ok) OK_GREEN else MaterialTheme.colorScheme.error,
+            fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
+        Text(label, Modifier.weight(1f))
+        if (!ok && actionLabel != null) TextButton(onClick = action) { Text(actionLabel) }
+    }
+}
+
+@Composable
+fun ReliabilityScreen(prefs: Prefs) {
+    val ctx = LocalContext.current
+    val recording by LiveState.recording.collectAsState()
+    val testRunning by LiveState.testMode.collectAsState()
+    val until by LiveState.until.collectAsState()
+    val coverage by LiveState.lastHourCoverage.collectAsState()
+    val testFinished by LiveState.testFinished.collectAsState()
+    val tick = ticker(2000)
+    val battery = remember(tick) { DeviceCheck.ignoringBatteryOptimizations(ctx) }
+    val saver = remember(tick) { DeviceCheck.powerSaveMode(ctx) }
+    val restricted = remember(tick) { DeviceCheck.backgroundRestricted(ctx) }
+    val notif = remember(tick) { DeviceCheck.notificationsEnabled(ctx) }
+    val steps = remember { Brand.steps() }
+    var done by remember { mutableStateOf(prefs.setupDone) }
+    var message by remember { mutableStateOf("") }
+    val lastEnd = remember(tick, testFinished) { prefs.lastTestEndMs }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Fiabilité de l'enregistrement", style = MaterialTheme.typography.headlineSmall)
+        Text("À faire une fois, à l'installation : les contrôles automatiques, les réglages de la " +
+            "marque, puis un test de 30 minutes.", style = MaterialTheme.typography.bodySmall)
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("1. Contrôles automatiques", style = MaterialTheme.typography.titleMedium)
+                CheckRow(battery, "Optimisation de la batterie retirée", "Autoriser") {
+                    DeviceCheck.requestIgnoreBatteryOptimizations(ctx)
+                }
+                CheckRow(!saver, "Mode économie d'énergie désactivé", "Ouvrir") {
+                    Brand.startFirst(ctx, listOf(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS),
+                        Intent(Intent.ACTION_POWER_USAGE_SUMMARY)))
+                }
+                if (restricted != null) {
+                    CheckRow(!restricted, "Activité en arrière-plan non restreinte", "Ouvrir") {
+                        Brand.startFirst(ctx, listOf(DeviceCheck.appDetails(ctx)))
+                    }
+                }
+                CheckRow(notif, "Notifications autorisées", "Ouvrir") {
+                    Brand.startFirst(ctx, listOf(DeviceCheck.notificationSettings(ctx), DeviceCheck.appDetails(ctx)))
+                }
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("2. Réglages propres à ${Brand.label()}", style = MaterialTheme.typography.titleMedium)
+                Text("Le téléphone ne permet pas à l'appli de vérifier ces réglages : faites-les, puis " +
+                    "cochez-les. Si un menu n'existe pas, cherchez le mot indiqué dans les Paramètres.",
+                    style = MaterialTheme.typography.bodySmall)
+                steps.forEach { s ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Checkbox(checked = s.id in done, onCheckedChange = { c ->
+                            done = if (c) done + s.id else done - s.id
+                            prefs.setupDone = done
+                        })
+                        Column(Modifier.weight(1f).padding(top = 12.dp)) {
+                            Text(s.title, fontWeight = FontWeight.Medium)
+                            Text(s.detail, style = MaterialTheme.typography.bodySmall)
+                            val screens = s.screens(ctx)
+                            if (screens.isNotEmpty()) {
+                                TextButton(onClick = {
+                                    if (!Brand.startFirst(ctx, screens)) {
+                                        message = "Cet écran n'existe pas sur ce téléphone : cherchez le " +
+                                            "réglage dans les Paramètres."
+                                    }
+                                }) { Text("Ouvrir ce réglage") }
+                            }
+                        }
+                    }
+                }
+                if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("3. Test de fiabilité", style = MaterialTheme.typography.titleMedium)
+                when {
+                    recording && testRunning -> {
+                        Text("Test en cours jusqu'à ${hhmm(until)}. Laissez le téléphone en poche, écran " +
+                            "éteint, sans y toucher ; le résultat s'affichera ici.")
+                        if (coverage >= 0) {
+                            Text("Mesures reçues jusqu'ici : ${pct(coverage)}",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(onClick = { RecordingService.stop(ctx) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Arrêter le test")
+                        }
+                    }
+                    recording -> Text("Un enregistrement est en cours : arrêtez-le avant de lancer un test.")
+                    else -> {
+                        Text("Mettez le téléphone dans une poche, écran éteint, et restez assis sans y " +
+                            "toucher : c'est la situation où les téléphones coupent le plus. Aucune donnée " +
+                            "n'est enregistrée pendant le test.", style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { RecordingService.startTest(ctx, 30) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Lancer le test (30 min)")
+                        }
+                        OutlinedButton(onClick = { RecordingService.startTest(ctx, 10) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Test rapide (10 min)")
+                        }
+                    }
+                }
+                if (lastEnd > 0) {
+                    val ok = prefs.lastTestPassed
+                    HorizontalDivider()
+                    Text((if (ok) "✓ Test réussi" else "✗ Test échoué") + " le ${dayHour(lastEnd)}",
+                        color = if (ok) OK_GREEN else MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold)
+                    Text("Mesures reçues pendant ${pct(prefs.lastTestCoverage.toDouble())} du temps " +
+                        "(${prefs.lastTestMinutes} min) · temps sans mesure : ${minSec(prefs.lastTestLostS)} · " +
+                        "plus longue interruption : ${minSec(prefs.lastTestMaxGapS)}" +
+                        (if (prefs.lastTestRestarts > 0) " · appli fermée par le téléphone " +
+                            "${prefs.lastTestRestarts} fois" else ""),
+                        style = MaterialTheme.typography.bodySmall)
+                    if (!ok) {
+                        Text("Reprenez les réglages 1 et 2, redémarrez le téléphone, puis refaites le test. " +
+                            "Après deux échecs, ce téléphone n'est pas fiable pour l'étude.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        Text("Téléphone : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}. " +
+            "Ces réglages et le résultat du test sont joints à chaque journée envoyée.",
+            style = MaterialTheme.typography.bodySmall)
     }
 }

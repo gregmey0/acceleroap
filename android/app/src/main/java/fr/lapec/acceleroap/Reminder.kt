@@ -76,6 +76,15 @@ class ReminderReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Reminder.schedule(context)
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        Reminder.schedule(context)
+        // redémarrage du téléphone pendant un enregistrement : on le reprend
+        if (Prefs(context).recordingUntil > System.currentTimeMillis()) {
+            try {
+                ContextCompat.startForegroundService(context,
+                    Intent(context, RecordingService::class.java).setAction(RecordingService.ACTION_CHECK))
+            } catch (_: Exception) {
+            }
+        }
     }
 }

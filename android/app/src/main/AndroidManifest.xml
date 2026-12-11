@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Fenêtre système « autoriser l'appli à toujours s'exécuter en arrière-plan » -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Podomètre intégré du téléphone (comparaison) -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <!-- Envoi des journées vers le dépôt Nextcloud du laboratoire -->
@@ -41,6 +43,11 @@
 
         <receiver
             android:name=".ReminderReceiver"
+            android:exported="false" />
+
+        <!-- Alarme de contrôle : réveille l'appli, relance le capteur ou l'enregistrement -->
+        <receiver
+            android:name=".WatchdogReceiver"
             android:exported="false" />
 
         <receiver

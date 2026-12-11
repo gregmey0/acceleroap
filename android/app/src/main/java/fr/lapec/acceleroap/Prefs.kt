@@ -90,6 +90,86 @@ class Prefs(context: Context) {
         get() = p.getString("upload_error", "") ?: ""
         set(v) { p.edit().putString("upload_error", v).apply() }
 
+    // ---------------------------------------------------------------- fiabilité
+    /** Réglages de la marque cochés par la personne qui installe l'appli. */
+    var setupDone: Set<String>
+        get() = p.getStringSet("setup_done", emptySet()) ?: emptySet()
+        set(v) { p.edit().putStringSet("setup_done", HashSet(v)).apply() }
+
+    /** Alarmes de contrôle reçues pendant l'enregistrement en cours. */
+    var watchdogAlarms: Int
+        get() = p.getInt("wd_alarms", 0)
+        set(v) { p.edit().putInt("wd_alarms", v).apply() }
+
+    /** Test de fiabilité en cours (l'enregistrement n'écrit alors aucune donnée). */
+    var testMode: Boolean
+        get() = p.getBoolean("test_mode", false)
+        set(v) { p.edit().putBoolean("test_mode", v).apply() }
+
+    var testStartMs: Long
+        get() = p.getLong("test_start", 0L)
+        set(v) { p.edit().putLong("test_start", v).apply() }
+
+    /** État de la mesure de couverture du test, conservé si le système ferme l'appli. */
+    fun saveTestCoverage(c: Coverage, restarts: Int) {
+        p.edit().putLong("test_cov_sec", c.coveredSec).putLong("test_last_t", c.lastT)
+            .putInt("test_gaps", c.gapsOver1Min).putLong("test_max_gap", c.maxGapMs)
+            .putLong("test_gap_total", c.gapTotalMs).putInt("test_restarts", restarts).apply()
+    }
+
+    fun restoreTestCoverage(c: Coverage) {
+        c.coveredSec = p.getLong("test_cov_sec", 0L)
+        c.lastT = p.getLong("test_last_t", c.startMs)
+        c.gapsOver1Min = p.getInt("test_gaps", 0)
+        c.maxGapMs = p.getLong("test_max_gap", 0L)
+        c.gapTotalMs = p.getLong("test_gap_total", 0L)
+    }
+
+    val testRestarts: Int get() = p.getInt("test_restarts", 0)
+
+    fun clearTestCoverage() {
+        p.edit().remove("test_cov_sec").remove("test_last_t").remove("test_gaps")
+            .remove("test_max_gap").remove("test_gap_total").remove("test_restarts").apply()
+    }
+
+    // résultat du dernier test
+    var lastTestEndMs: Long
+        get() = p.getLong("lt_end", 0L)
+        set(v) { p.edit().putLong("lt_end", v).apply() }
+    var lastTestMinutes: Int
+        get() = p.getInt("lt_min", 0)
+        set(v) { p.edit().putInt("lt_min", v).apply() }
+    var lastTestCoverage: Float
+        get() = p.getFloat("lt_cov", 0f)
+        set(v) { p.edit().putFloat("lt_cov", v).apply() }
+    var lastTestGaps: Int
+        get() = p.getInt("lt_gaps", 0)
+        set(v) { p.edit().putInt("lt_gaps", v).apply() }
+    var lastTestMaxGapS: Long
+        get() = p.getLong("lt_maxgap", 0L)
+        set(v) { p.edit().putLong("lt_maxgap", v).apply() }
+    var lastTestLostS: Long
+        get() = p.getLong("lt_lost", 0L)
+        set(v) { p.edit().putLong("lt_lost", v).apply() }
+    var lastTestRestarts: Int
+        get() = p.getInt("lt_restarts", 0)
+        set(v) { p.edit().putInt("lt_restarts", v).apply() }
+
+    /** Test réussi : au moins 95 % du temps couvert et aucune interruption de plus de 2 min. */
+    val lastTestPassed: Boolean
+        get() = lastTestEndMs > 0 && lastTestCoverage >= 0.95f && lastTestMaxGapS <= 120
+
+    fun lastTestJson(): org.json.JSONObject = org.json.JSONObject().apply {
+        put("fin_ms", lastTestEndMs)
+        put("duree_min", lastTestMinutes)
+        put("couverture", Math.round(lastTestCoverage * 1000) / 1000.0)
+        put("interruptions_sup_1min", lastTestGaps)
+        put("interruption_max_s", lastTestMaxGapS)
+        put("temps_sans_mesure_s", lastTestLostS)
+        put("fermetures_par_le_systeme", lastTestRestarts)
+        put("reussi", lastTestPassed)
+    }
+
     fun sentAt(date: String): Long? =
         sentDays.firstOrNull { it.startsWith("$date|") }?.substringAfter('|')?.toLongOrNull()
 

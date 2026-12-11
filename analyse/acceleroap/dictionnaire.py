@@ -63,6 +63,7 @@ def dictionary_frame(cfg: dict) -> pd.DataFrame:
         ("intensity_gradient_ordonnee / r2", "", "Ordonnée à l'origine et R² de cette droite", "rowlands2018"),
         ("MX_mg", "mg", "Accélération au-dessus de laquelle sont cumulées les X minutes les plus actives (M60 = 60 min…)", "rowlands2019"),
         ("temps_assis_min / temps_debout_marche_min", "min", f"Seulement si téléphone en poche avant : grand axe incliné de plus de {cfg['posture']['inclinaison_assis_deg']}° (cuisse horizontale) = assis", ""),
+        ("temps_debout_immobile_min", "min", f"Debout sans bouger : posture debout et intensité sédentaire (ENMO < {s['leger']} mg). Compté dans temps_sedentaire_min, alors que ce n'est pas un comportement sédentaire au sens strict (assis ou allongé)", ""),
         ("nb_passages_assis_debout", "n", "Transitions assis → debout (résolution 1 min)", ""),
         ("counts_vm3_moyen_cpm", "counts/min", "Counts ActiGraph (paquet agcounts), norme des 3 axes", "sasaki2011"),
         ("sasaki_modere_min / vigoureux", "min", "VM3 ≥ 2690 / ≥ 6167 counts/min", "sasaki2011"),

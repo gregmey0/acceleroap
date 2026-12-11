@@ -85,6 +85,7 @@ class Storage(private val context: Context) {
             put("convention_axes", "android")
             put("frequence_demandee_hz", 50)
             if (sensor != null) put("capteur", sensorJson(sensor))
+            put("etat_telephone", DeviceCheck.statusJson(context, prefs))
             put("export_le", ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
         }
     }
@@ -146,7 +147,8 @@ class Storage(private val context: Context) {
         }
 
         fun sessionJson(startMs: Long, endMs: Long?, sensor: Sensor?, wakeLock: Boolean,
-                        files: List<String>, clockOffsetMs: Long): JSONObject = JSONObject().apply {
+                        files: List<String>, clockOffsetMs: Long,
+                        extra: JSONObject? = null): JSONObject = JSONObject().apply {
             put("debut_ms", startMs)
             put("fin_ms", endMs ?: JSONObject.NULL)
             put("frequence_demandee_hz", 50)
@@ -154,6 +156,8 @@ class Storage(private val context: Context) {
             put("decalage_horloge_ms", clockOffsetMs)
             if (sensor != null) put("capteur", sensorJson(sensor))
             put("fichiers", JSONArray(files))
+            // état du téléphone, couverture, relances (fiabilité de l'enregistrement)
+            if (extra != null) for (k in extra.keys()) put(k, extra.get(k))
         }
     }
 }

@@ -16,12 +16,16 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 COLORS = {-1: "#d9d9d9", "pose": "#9e9e9e", 0: "#8fa8c8", 1: "#f2c14e", 2: "#f08a4b", 3: "#c0392b"}
+POSTURE_COLORS = {"assis": "#4f5d75", "debout": "#b8a9d9", "mouvement": "#7fb77e"}
+POSTURE_LABELS = {"assis": "assis", "debout": "debout immobile", "mouvement": "en mouvement"}
 LABELS = {0: "sédentaire", 1: "léger", 2: "modéré", 3: "vigoureux", -1: "non porté", "pose": "téléphone posé"}
 EXPLICATION = (
     "Seules les minutes <b>portées</b> sont classées : sédentaire + léger + modéré + vigoureux = temps porté. "
     "<b>Non porté</b> : le téléphone était immobile (règle de non-port) ; <b>téléphone posé</b> : posé sur un "
     "meuble. <b>Blanc</b> : aucune donnée reçue (moins de la moitié des mesures attendues dans la minute) ; "
-    "sur la courbe d'ENMO, ces minutes incomplètes apparaissent en gris clair et ne sont pas comptées.")
+    "sur la courbe d'ENMO, ces minutes incomplètes apparaissent en gris clair et ne sont pas comptées. "
+    "La bande de posture (si le téléphone est en poche avant) distingue, parmi les minutes sédentaires, "
+    "la position assise de la station debout immobile.")
 
 KEY_VARS = [
     ("date", "Date"), ("jour_semaine", "Jour"), ("debut", "Début"), ("fin", "Fin"),
@@ -34,6 +38,7 @@ KEY_VARS = [
     ("nb_interruptions_sedentarite", "Interruptions de sédentarité"),
     ("cadence_pic_30min", "Cadence pic 30 min"), ("intensity_gradient", "Intensity gradient"),
     ("M30_mg", "M30 (mg)"), ("temps_assis_min", "Assis (min)"),
+    ("temps_debout_immobile_min", "Debout immobile (min)"),
 ]
 
 CSS = """
@@ -77,8 +82,13 @@ def _day_figure(m: pd.DataFrame, date: str) -> str:
     t1 = sub["t_local"].iloc[-1] + pd.Timedelta(minutes=15)
     w = m[(m["t_local"] >= t0) & (m["t_local"] <= t1)]
     x = w["t_local"].dt.tz_localize(None)
-    fig, (a0, a1, a2) = plt.subplots(3, 1, figsize=(11, 4.6), sharex=True,
-                                     gridspec_kw={"height_ratios": [0.35, 2, 1]})
+    has_post = "posture" in w and (w["posture"].fillna(-1).to_numpy() >= 0).any()
+    if has_post:
+        fig, (a0, ap, a1, a2) = plt.subplots(4, 1, figsize=(11, 4.9), sharex=True,
+                                             gridspec_kw={"height_ratios": [0.35, 0.35, 2, 1]})
+    else:
+        fig, (a0, a1, a2) = plt.subplots(3, 1, figsize=(11, 4.6), sharex=True,
+                                         gridspec_kw={"height_ratios": [0.35, 2, 1]})
     width = 1 / 1440
     has = w["has_data"].to_numpy()
     nw = w["non_port"].to_numpy() & has
@@ -96,9 +106,26 @@ def _day_figure(m: pd.DataFrame, date: str) -> str:
         else:
             ribbon.append(COLORS.get(int(c), "#ffffff"))
     a0.bar(x, 1, width=width, color=ribbon, align="edge")
-    a0.set_yticks([])
+    a0.set_yticks([])  # remplacé par une étiquette si la bande de posture est présente
     a0.set_ylim(0, 1)
     a0.set_title(date, loc="left", fontsize=11)
+    if has_post:
+        post = w["posture"].fillna(-1).to_numpy()
+        pcol = []
+        for p_, c in zip(post, cls):
+            if p_ == 1:
+                pcol.append(POSTURE_COLORS["assis"])
+            elif p_ == 0:
+                pcol.append(POSTURE_COLORS["debout"] if int(c) == 0 else POSTURE_COLORS["mouvement"])
+            else:
+                pcol.append("#ffffff")
+        ap.bar(x, 1, width=width, color=pcol, align="edge")
+        ap.set_yticks([0.5])
+        ap.set_yticklabels(["posture"], fontsize=8)
+        ap.set_ylim(0, 1)
+        ap.spines[["top", "right", "left", "bottom"]].set_visible(False)
+        a0.set_yticks([0.5])
+        a0.set_yticklabels(["intensité"], fontsize=8)
     enmo = np.nan_to_num(w["enmo_mg"].to_numpy(), nan=0.0)
     bar_cols = [COLORS.get(int(c), "#ffffff") if h and not n else "#cccccc"
                 for c, h, n in zip(cls, has, nw)]
@@ -112,6 +139,9 @@ def _day_figure(m: pd.DataFrame, date: str) -> str:
     for a in (a0, a1, a2):
         a.spines[["top", "right"]].set_visible(False)
     a0.spines[["left", "bottom"]].set_visible(False)
+    a0.tick_params(axis="x", length=0)
+    if has_post:
+        ap.tick_params(axis="x", length=0)
     fig.tight_layout()
     return _png(fig)
 
@@ -173,6 +203,10 @@ def _participant_html(r, cfg: dict) -> str:
     out.append("<h2>Journées</h2><div class='legend'>" + "".join(
         f"<span style='background:{COLORS[k]}'>{LABELS[k]}</span>" for k in (0, 1, 2, 3, -1, "pose"))
         + "<span style='background:#fff;border:1px solid #bbb'>aucune donnée</span></div>"
+        + ("<div class='legend'>Posture (téléphone en poche avant) : " + "".join(
+            f"<span style='background:{POSTURE_COLORS[k]};color:{'#fff' if k == 'assis' else '#222'}'>"
+            f"{POSTURE_LABELS[k]}</span>" for k in ("assis", "debout", "mouvement")) + "</div>"
+           if any("posture" in mm for mm in r.minutes.values()) else "")
         + f"<p class='muted'>{EXPLICATION}</p>")
     for date, m in r.minutes.items():
         img = _day_figure(m, date)
