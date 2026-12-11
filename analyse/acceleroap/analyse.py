@@ -241,7 +241,9 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
     try:
         from .explorateur import find_participants_file, read_participants, write_explorer
         info = read_participants(cfg["sorties"].get("fichier_participants") or find_participants_file(out, input_path))
-        write_explorer(days_df, hourly_df, out / "explorateur.html", cfg, info)
+        from .explorateur import minutes_from_results
+        write_explorer(days_df, hourly_df, out / "explorateur.html", cfg, info,
+                       minutes=minutes_from_results(results))
         log(f"Explorateur des données : {out / 'explorateur.html'}")
     except Exception as e:  # noqa: BLE001
         log(f"Explorateur non créé : {e}")

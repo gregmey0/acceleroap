@@ -237,7 +237,8 @@ def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log, depot=No
     try:
         from .explorateur import find_participants_file, read_participants, write_explorer
         info = read_participants(cfg["sorties"].get("fichier_participants") or find_participants_file(out_dir, depot))
-        write_explorer(days, hourly, out_dir / "explorateur.html", cfg, info)
+        mins = pd.read_sql("SELECT * FROM minutes", con) if _table_exists(con, "minutes") else None
+        write_explorer(days, hourly, out_dir / "explorateur.html", cfg, info, minutes=mins)
         log(f"Explorateur des données : {out_dir / 'explorateur.html'}"
             + (" (avec le fichier des participants)" if info is not None else ""))
     except Exception as e:  # noqa: BLE001 — l'explorateur ne doit jamais bloquer la mise à jour

@@ -138,17 +138,27 @@ résultats), ouvert automatiquement dans le navigateur. Il fonctionne hors ligne
 donnée ne quitte l'ordinateur.
 
 * **Filtres** : participants, groupes (si un fichier des participants est fourni), jours
-  valides, jours de la semaine, période.
+  valides, jours de la semaine, période, semaines d'étude.
 * **Répartition du temps** : camembert de la journée moyenne (assis, debout immobile,
   léger, modéré, vigoureux, non porté, sans données), ou un camembert par participant ou par
   jour ; en minutes ou en %.
+* **Journée** : un jour choisi, minute par minute : bande d'intensité, bande de posture,
+  ENMO avec les seuils, pas par minute ; survol pour le détail d'une minute. Un clic sur une
+  barre de *Variables* (par jour) ou une ligne du *Tableau* ouvre ce jour.
 * **Variables** : une variable par participant (moyenne de ses jours, IC 95 %) ou par jour,
   avec n, moyenne, écart-type, IC 95 %, médiane, min, max.
 * **Comparaisons** : semaine / week-end (apparié, mêmes participants) ou groupes de
   participants (Welch) ; différence avec IC 95 %, taille d'effet (dz ou g de Hedges) avec
-  IC 95 %, et p. Chaque participant compte une fois (moyenne de ses jours).
+  IC 95 %, et p. Chaque participant compte une fois (moyenne de ses jours). Option
+  *toutes les variables* : un tableau des groupes sur l'ensemble des variables.
+* **Semaines** : évolution semaine par semaine, par groupe (moyenne et IC 95 %) ; entre une
+  semaine de référence et une semaine de comparaison : évolution dans chaque groupe (apparié),
+  différence des évolutions (Welch) et effet ajusté sur la référence (analyse de covariance),
+  le résultat principal d'un essai avant / après avec groupe témoin. Semaine 1 = les 7 jours
+  à partir de la date d'inclusion de la fiche (sinon du premier jour mesuré).
 * **Profil horaire** : pas, MVPA, sédentarité ou ENMO par heure.
-* **Tableau** : par jour ou par participant, export CSV pour Excel.
+* **Tableau** : par jour, par participant ou par participant × semaine (format attendu par
+  R / Jamovi pour un modèle mixte), export CSV pour Excel.
 
 **Fiche des participants** : bouton *Ouvrir la fiche…* dans la fenêtre. Colonnes prévues :
 code d'anonymat (3 lettres + 3 chiffres, celui saisi dans l'appli), groupe, sexe, date de

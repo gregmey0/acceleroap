@@ -94,7 +94,32 @@ var Stats = (function () {
       dzlo: dz - 1.96 * sez, dzhi: dz + 1.96 * sez };
   }
 
+  // analyse de covariance : y = b0 + b1·groupe (0/1) + b2·référence ; effet ajusté = b1
+  function ancova(y, g, x) {
+    var Y = [], X = [];
+    for (var i = 0; i < y.length; i++) {
+      if ([y[i], g[i], x[i]].every(function (v) { return v !== null && v !== undefined && isFinite(v); })) { Y.push(y[i]); X.push([1, g[i], x[i]]); }
+    }
+    var n = Y.length, k = 3;
+    if (n <= k + 1) return null;
+    var A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
+    for (i = 0; i < n; i++) for (var r = 0; r < k; r++) { b[r] += X[i][r] * Y[i]; for (var c = 0; c < k; c++) A[r][c] += X[i][r] * X[i][c]; }
+    var M = A.map(function (row, r) { return row.concat([0, 1, 2].map(function (j) { return r === j ? 1 : 0; })); });
+    for (var col = 0; col < k; col++) {  // Gauss-Jordan avec pivot partiel
+      var piv = col; for (r = col + 1; r < k; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+      if (Math.abs(M[piv][col]) < 1e-12) return null;
+      var tmp = M[col]; M[col] = M[piv]; M[piv] = tmp;
+      var d = M[col][col]; for (c = 0; c < 2 * k; c++) M[col][c] /= d;
+      for (r = 0; r < k; r++) if (r !== col) { var f = M[r][col]; for (c = 0; c < 2 * k; c++) M[r][c] -= f * M[col][c]; }
+    }
+    var inv = M.map(function (row) { return row.slice(k); });
+    var beta = inv.map(function (row) { return row[0] * b[0] + row[1] * b[1] + row[2] * b[2]; });
+    var ssr = 0; for (i = 0; i < n; i++) { var e = Y[i] - (beta[0] + beta[1] * X[i][1] + beta[2] * X[i][2]); ssr += e * e; }
+    var df = n - k, s2 = ssr / df, se = Math.sqrt(s2 * inv[1][1]), t = beta[1] / se, h = tq(0.975, df) * se;
+    return { n: n, diff: beta[1], lo: beta[1] - h, hi: beta[1] + h, t: t, df: df, p: tp2(t, df), slope: beta[2] };
+  }
+
   return { mean: mean, sd: sd, median: median, tcdf: tcdf, tp2: tp2, tq: tq,
-    describe: describe, welch: welch, paired: paired };
+    describe: describe, welch: welch, paired: paired, ancova: ancova };
 })();
 if (typeof module !== "undefined") module.exports = Stats;

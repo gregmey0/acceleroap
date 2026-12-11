@@ -57,6 +57,12 @@ td:first-child,th:first-child{text-align:left}
 .warn{color:var(--warn)}
 .btn{font:inherit;background:var(--accent);color:#fff;border:none;border-radius:6px;padding:6px 12px;cursor:pointer}
 .btn.sec{background:#fff;color:var(--accent);border:1px solid var(--accent)}
+.tip{position:absolute;pointer-events:none;background:#1f2933;color:#fff;font-size:12px;padding:4px 8px;
+border-radius:4px;display:none;white-space:nowrap;z-index:5}
+.grid2.single{grid-template-columns:1fr}
+.grid2>*{min-width:0}
+td.strong{font-weight:650}
+tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f3f7f5}
 @media (max-width:900px){.layout{grid-template-columns:1fr}aside{position:static;max-height:none}.grid2{grid-template-columns:1fr}}
 </style>
 <script>/*__CHARTJS__*/</script>
@@ -79,13 +85,16 @@ td:first-child,th:first-child{text-align:left}
     <div class="days" id="f-dow"></div>
     <div class="row" style="margin-top:8px"><span>Du</span><input type="date" id="f-from"></div>
     <div class="row" style="margin-top:4px"><span>Au</span><input type="date" id="f-to"></div>
+    <div id="f-weeks"></div>
     <div class="count" id="f-count"></div>
   </aside>
   <main>
     <div class="tabs" id="tabs">
       <button data-tab="rep" class="on">Répartition du temps</button>
+      <button data-tab="jou">Journée</button>
       <button data-tab="var">Variables</button>
       <button data-tab="cmp">Comparaisons</button>
+      <button data-tab="sem">Semaines</button>
       <button data-tab="hor">Profil horaire</button>
       <button data-tab="tab">Tableau</button>
     </div>
@@ -105,6 +114,21 @@ td:first-child,th:first-child{text-align:left}
         </div>
         <div id="rep-out"></div>
         <p class="note" id="rep-note"></p>
+      </div>
+    </section>
+
+    <section class="panel" id="p-jou">
+      <div class="card">
+        <div class="controls">
+          <label>Participant <select id="jou-p"></select></label>
+          <label>Jour <select id="jou-d"></select></label>
+          <button class="btn sec" id="jou-prev">◀ jour précédent</button>
+          <button class="btn sec" id="jou-next">jour suivant ▶</button>
+        </div>
+        <p class="result" id="jou-sum"></p>
+        <div class="legend" id="jou-leg" style="flex-direction:row;flex-wrap:wrap;gap:12px;margin-bottom:8px"></div>
+        <div id="jou-wrap" style="position:relative"><canvas id="jou-canvas" style="width:100%;height:440px;display:block"></canvas><div id="jou-tip" class="tip"></div></div>
+        <p class="note">Une barre par minute. Bande « intensité » : classe de chaque minute ; bande « posture » (téléphone en poche avant) : assis, debout immobile ou en mouvement ; blanc : aucune donnée. Pointillés : seuils léger et modéré. Survolez le graphique pour le détail d'une minute ; cliquez une barre de l'onglet Variables (par jour) ou une ligne du Tableau pour ouvrir un jour.</p>
       </div>
     </section>
 
@@ -137,6 +161,25 @@ td:first-child,th:first-child{text-align:left}
       </div>
     </section>
 
+    <section class="panel" id="p-sem">
+      <div class="card">
+        <div class="controls">
+          <label>Variable <select id="sem-k"></select></label>
+          <label>Groupes <select id="sem-g"></select></label>
+          <label>Référence <select id="sem-a"></select></label>
+          <label>Comparaison <select id="sem-b"></select></label>
+        </div>
+        <p class="def" id="sem-def"></p>
+        <div class="chartbox"><canvas id="sem-chart"></canvas></div>
+        <div id="sem-table" style="margin-top:12px"></div>
+        <div id="sem-out" style="margin-top:12px"></div>
+        <p class="note">Valeur d'un participant pour une semaine = moyenne de ses jours sélectionnés de cette semaine.
+          Semaine 1 = les 7 jours à partir de la date d'inclusion de la fiche (sinon du premier jour mesuré).
+          Effet ajusté = différence entre les groupes à la semaine de comparaison, ajustée sur la semaine de
+          référence (analyse de covariance) : c'est le résultat principal d'un essai avant / après avec groupe témoin.</p>
+      </div>
+    </section>
+
     <section class="panel" id="p-hor">
       <div class="card">
         <div class="controls">
@@ -151,7 +194,7 @@ td:first-child,th:first-child{text-align:left}
     <section class="panel" id="p-tab">
       <div class="card">
         <div class="controls">
-          <label>Une ligne par <select id="tab-level"><option value="day">jour</option><option value="part">participant (moyenne de ses jours)</option></select></label>
+          <label>Une ligne par <select id="tab-level"><option value="day">jour</option><option value="part">participant (moyenne de ses jours)</option><option value="pw">participant × semaine</option></select></label>
           <label><input type="checkbox" id="tab-all"> Toutes les variables</label>
           <button class="btn sec" id="tab-csv">Télécharger en CSV (Excel)</button>
         </div>

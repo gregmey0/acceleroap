@@ -15,6 +15,7 @@ comparaison.
 """
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
 import math
@@ -40,6 +41,8 @@ LABELS: list[tuple[str, str, str, str]] = [
     ("mad_moyen_mg", "MAD moyenne", "mg", "Volume et intensité"),
     ("temps_sedentaire_min", "Temps sédentaire", "min", "Volume et intensité"),
     ("pct_sedentaire", "Part du temps sédentaire", "%", "Volume et intensité"),
+    ("pct_leger", "Part du temps en activité légère", "%", "Volume et intensité"),
+    ("pct_mvpa", "Part du temps en MVPA", "%", "Volume et intensité"),
     ("temps_leger_min", "Temps léger", "min", "Volume et intensité"),
     ("temps_modere_min", "Temps modéré", "min", "Volume et intensité"),
     ("temps_vigoureux_min", "Temps vigoureux", "min", "Volume et intensité"),
@@ -160,14 +163,93 @@ def _records(df: pd.DataFrame) -> list[dict]:
     return out
 
 
+MINUTE_COLS = ["participant", "date", "minute", "has_data", "valide", "telephone_pose", "enmo_mg", "pas",
+               "classe_enmo", "posture"]
+MAX_MINUTES = 3_000_000  # au-delà (≈ 5 000 jours), la vue Journée est omise pour garder une page légère
+
+
+def _encode_day(m: pd.DataFrame) -> dict | None:
+    """Minutes d'un jour, compactées : ENMO (uint16), code (0-3 intensité, 4 non porté,
+    5 téléphone posé, 6 minute incomplète, 255 rien), posture (0 debout, 1 assis, 255 inconnue),
+    pas (uint8), en base64 ; s = première minute (depuis minuit), n = nombre de minutes."""
+    t = pd.to_datetime(m["minute"], errors="coerce")
+    ok = t.notna().to_numpy()
+    if not ok.any():
+        return None
+    m, t = m[ok], t[ok]
+    mins = (t.dt.hour * 60 + t.dt.minute).to_numpy()
+    start, n = int(mins.min()), int(mins.max() - mins.min() + 1)
+    i = mins - start
+    enmo = np.zeros(n, "<u2"); code = np.full(n, 255, np.uint8)
+    post = np.full(n, 255, np.uint8); steps = np.zeros(n, np.uint8)
+    e = pd.to_numeric(m["enmo_mg"], errors="coerce").fillna(0).clip(0, 65535).round().to_numpy()
+    hd = m["has_data"].astype(bool).to_numpy()
+    va = m["valide"].astype(bool).to_numpy() if "valide" in m else hd
+    pose = m["telephone_pose"].fillna(False).astype(bool).to_numpy() if "telephone_pose" in m else np.zeros(len(m), bool)
+    cls = pd.to_numeric(m["classe_enmo"], errors="coerce").fillna(-1).to_numpy() if "classe_enmo" in m else np.zeros(len(m))
+    c = np.where(~hd, 6, np.where(va & (cls >= 0), np.clip(cls, 0, 3), np.where(pose, 5, 4)))
+    enmo[i] = e.astype("<u2")
+    code[i] = c.astype(np.uint8)
+    if "posture" in m:
+        pp = pd.to_numeric(m["posture"], errors="coerce").fillna(-1).to_numpy()
+        post[i] = np.where(pp == 1, 1, np.where(pp == 0, 0, 255)).astype(np.uint8)
+    steps[i] = pd.to_numeric(m["pas"], errors="coerce").fillna(0).clip(0, 255).to_numpy().astype(np.uint8)
+    raw = enmo.tobytes() + code.tobytes() + post.tobytes() + steps.tobytes()
+    return {"s": start, "n": n, "b": base64.b64encode(raw).decode("ascii")}
+
+
+def encode_minutes(minutes: pd.DataFrame | None) -> dict:
+    if minutes is None or minutes.empty or len(minutes) > MAX_MINUTES:
+        return {}
+    out = {}
+    for (pid, date), m in minutes.groupby(["participant", "date"], sort=False):
+        enc = _encode_day(m)
+        if enc:
+            out[f"{pid}|{date}"] = enc
+    return out
+
+
+def minutes_from_results(results) -> pd.DataFrame:
+    """Minutes des résultats d'analyse en mémoire (analyse ponctuelle)."""
+    frames = []
+    for r in results:
+        for date, m in r.minutes.items():
+            mm = m.loc[m["has_data"] | (m["pas"] > 0)].copy()
+            mm["minute"] = mm["t_local"].dt.strftime("%Y-%m-%d %H:%M")
+            mm["participant"], mm["date"] = r.participant, date
+            frames.append(mm[[c for c in MINUTE_COLS if c in mm.columns]])
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=MINUTE_COLS)
+
+
+def _study_weeks(days: pd.DataFrame, participants: pd.DataFrame | None) -> pd.Series:
+    """Semaine d'étude : 1 = les 7 jours à partir de la date d'inclusion (fiche), sinon du
+    premier jour mesuré du participant."""
+    from .fiche import parse_date
+    ref = {}
+    if participants is not None and "date_inclusion" in participants:
+        for pid, d in zip(participants["participant"].astype(str), participants["date_inclusion"]):
+            pd_ = parse_date(d)
+            if pd_:
+                ref[pid] = pd_
+    dates = pd.to_datetime(days["date"], errors="coerce").dt.date
+    first = dates.groupby(days["participant"]).transform("min")
+    weeks = []
+    for pid, d, f in zip(days["participant"], dates, first):
+        r = ref.get(pid, f)
+        weeks.append(None if pd.isna(d) or r is None or pd.isna(r) else (d - r).days // 7 + 1)
+    return pd.Series(weeks, index=days.index, dtype="Int64")
+
+
 def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Path, cfg: dict,
                    participants: pd.DataFrame | None = None,
-                   reports_link: str = "rapports/index.html") -> Path:
+                   reports_link: str = "rapports/index.html",
+                   minutes: pd.DataFrame | None = None) -> Path:
     out_html = Path(out_html)
     days = days.drop(columns=[c for c in days.columns if c in _DROP], errors="ignore").copy()
     if "jour_valide" in days:
         days["jour_valide"] = days["jour_valide"].astype(bool)
     days["participant"] = days["participant"].astype(str)
+    days["semaine_etude"] = _study_weeks(days, participants)
     defs = _definitions(cfg)
     defs.update({"age_ans": "Âge à la date d'inclusion (ou au jour de l'analyse), d'après la fiche des participants",
                  "taille_cm": "Taille, d'après la fiche des participants",
@@ -195,7 +277,7 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
         info = info[["participant"] + groupings]
 
     numeric = [c for c in days.columns
-               if c not in ("participant", "date", "jour_semaine", "debut", "fin", "jour_valide")
+               if c not in ("participant", "date", "jour_semaine", "debut", "fin", "jour_valide", "semaine_etude")
                and pd.api.types.is_numeric_dtype(days[c])]
     known = {k for k, *_ in LABELS}
     variables = [{"k": k, "label": lab, "unit": unit, "theme": theme, "def": _definition(k, defs)}
@@ -224,6 +306,7 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
         "groupements": groupings,
         "variables": variables,
         "rapports": reports_link,
+        "minutes": encode_minutes(minutes),
         "seuils": {k: thr.get(k) for k in ("leger", "modere", "vigoureux")} if isinstance(thr, dict) else {},
     }
     template = (STATIC / "explorateur.html").read_text(encoding="utf-8")

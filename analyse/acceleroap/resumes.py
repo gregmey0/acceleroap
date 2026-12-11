@@ -103,8 +103,10 @@ def summarize_day(m: pd.DataFrame, short: pd.DataFrame, cfg: dict, use_posture: 
     res["temps_mvpa_min"] = _r(((cls >= MOD) & v_cls).sum() * f)
     if res["duree_port_min"]:
         res["pct_sedentaire"] = _r(100 * res["temps_sedentaire_min"] / res["duree_port_min"])
+        res["pct_leger"] = _r(100 * res["temps_leger_min"] / res["duree_port_min"])
+        res["pct_mvpa"] = _r(100 * res["temps_mvpa_min"] / res["duree_port_min"])
     else:
-        res["pct_sedentaire"] = math.nan
+        res["pct_sedentaire"] = res["pct_leger"] = res["pct_mvpa"] = math.nan
     L = int(c["bouts"]["mvpa_min"] * 60 / ep)
     bouts = mvpa_bouts(cls >= MOD, v_cls, L, c["bouts"]["mvpa_tolerance"])
     res["mvpa_en_bouts_min"] = _r(sum(b - a for a, b in bouts) * f)

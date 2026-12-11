@@ -41,6 +41,8 @@ def dictionary_frame(cfg: dict) -> pd.DataFrame:
         ("temps_vigoureux_min", "min", f"ENMO ≥ {s['vigoureux']} mg", "hildebrand2014"),
         ("temps_mvpa_min", "min", "Modéré + vigoureux (ENMO)", "hildebrand2014"),
         ("pct_sedentaire", "%", "Temps sédentaire / temps porté", ""),
+        ("pct_leger", "%", "Part du temps porté en activité légère", ""),
+        ("pct_mvpa", "%", "Part du temps porté en activité modérée à vigoureuse (MVPA)", ""),
         ("mvpa_en_bouts_min", "min", f"MVPA par périodes d'au moins {cfg['bouts']['mvpa_min']} min d'affilée (≥ {int(cfg['bouts']['mvpa_tolerance']*100)} % d'époques MVPA dans la période) ; les périodes plus courtes ne sont pas comptées", ""),
         ("nb_bouts_mvpa", "n", "Nombre de ces bouts", ""),
         ("mad_temps_modere_min / vigoureux / mvpa", "min", f"Classes MAD : modéré ≥ {cfg['seuils_mad']['modere']} mg (3 MET), vigoureux ≥ {cfg['seuils_mad']['vigoureux']} mg (6 MET)", "vahaypya2015"),
