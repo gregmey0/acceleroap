@@ -33,11 +33,11 @@ KEY_VARS = [
     ("duree_non_port_min", "Non porté (min)"), ("duree_port_min", "Porté (min)"), ("jour_valide", "Valide"), ("pas_total", "Pas"),
     ("pas_compteur_telephone", "Pas (podomètre tél.)"), ("enmo_moyen_mg", "ENMO (mg)"),
     ("temps_sedentaire_min", "Sédentaire (min)"), ("temps_leger_min", "Léger (min)"),
-    ("temps_mvpa_min", "MVPA (min)"), ("mvpa_en_bouts_min", "MVPA en bouts (min)"),
+    ("temps_mvpa_min", "MVPA (min)"), ("mvpa_en_bouts_min", "MVPA par périodes ≥ 10 min (min)"),
     ("plus_longue_periode_sed_min", "Plus longue période sédentaire (min)"),
     ("nb_interruptions_sedentarite", "Interruptions de sédentarité"),
-    ("cadence_pic_30min", "Cadence pic 30 min"), ("intensity_gradient", "Intensity gradient"),
-    ("M30_mg", "M30 (mg)"), ("temps_assis_min", "Assis (min)"),
+    ("cadence_pic_30min", "Cadence des 30 min les plus actives (pas/min)"), ("intensity_gradient", "Intensity gradient"),
+    ("M30_mg", "Seuil atteint pendant 30 min (M30, mg)"), ("temps_assis_min", "Assis (min)"),
     ("temps_debout_immobile_min", "Debout immobile (min)"),
 ]
 
@@ -209,6 +209,12 @@ def _participant_html(r, cfg: dict) -> str:
                            f"{html.escape(str(row['fin']))}. Le téléphone a cessé d'envoyer des mesures "
                            "(mise en veille, économie de batterie). Les temps par intensité ne portent que "
                            "sur les minutes enregistrées et portées.</p>")
+        out.append("<p class='muted'><b>MVPA par périodes ≥ 10 min</b> : MVPA comptée seulement quand elle "
+                   "dure au moins 10 min d'affilée (critère des recommandations d'avant 2020). "
+                   "<b>Cadence des 30 min les plus actives</b> : moyenne des 30 minutes où le participant a "
+                   "fait le plus de pas, consécutives ou non. <b>Seuil atteint pendant 30 min (M30)</b> : "
+                   "le participant a cumulé 30 min au-dessus de cette accélération ; ce n'est pas une "
+                   "moyenne (M30 ≥ 69 mg = au moins 30 min de MVPA).</p>")
         out.append("<p class='muted'>Toutes les variables sont dans synthese_jours.csv et "
                    "synthese.xlsx (feuille « dictionnaire » pour les définitions).</p>")
     hp = pd.concat(r.hourly) if r.hourly else pd.DataFrame()
