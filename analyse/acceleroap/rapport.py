@@ -1,0 +1,184 @@
+"""Rapports HTML (un par participant + une page d'accueil)."""
+from __future__ import annotations
+
+import base64
+import html
+import io
+import math
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.dates as mdates  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+COLORS = {-1: "#d9d9d9", "pose": "#9e9e9e", 0: "#8fa8c8", 1: "#f2c14e", 2: "#f08a4b", 3: "#c0392b"}
+LABELS = {0: "sédentaire", 1: "léger", 2: "modéré", 3: "vigoureux", -1: "non porté", "pose": "téléphone posé"}
+
+KEY_VARS = [
+    ("date", "Date"), ("jour_semaine", "Jour"), ("debut", "Début"), ("fin", "Fin"),
+    ("duree_port_min", "Port (min)"), ("jour_valide", "Valide"), ("pas_total", "Pas"),
+    ("pas_compteur_telephone", "Pas (podomètre tél.)"), ("enmo_moyen_mg", "ENMO (mg)"),
+    ("temps_sedentaire_min", "Sédentaire (min)"), ("temps_leger_min", "Léger (min)"),
+    ("temps_mvpa_min", "MVPA (min)"), ("mvpa_en_bouts_min", "MVPA en bouts (min)"),
+    ("plus_longue_periode_sed_min", "Plus longue période sédentaire (min)"),
+    ("nb_interruptions_sedentarite", "Interruptions de sédentarité"),
+    ("cadence_pic_30min", "Cadence pic 30 min"), ("intensity_gradient", "Intensity gradient"),
+    ("M30_mg", "M30 (mg)"), ("temps_assis_min", "Assis (min)"),
+]
+
+CSS = """
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:24px auto;max-width:1100px;
+color:#222;padding:0 16px;line-height:1.5}
+h1{font-size:24px;margin-bottom:4px}h2{font-size:19px;margin-top:32px;border-bottom:1px solid #ddd;
+padding-bottom:4px}h3{font-size:16px;margin-top:24px}
+table{border-collapse:collapse;font-size:13px;margin:8px 0;width:100%}
+th,td{border:1px solid #ddd;padding:4px 6px;text-align:right}th{background:#f4f4f4}
+td:first-child,th:first-child{text-align:left}
+.muted{color:#666;font-size:13px}.warn{color:#a04000}
+img{max-width:100%}.legend span{display:inline-block;padding:2px 8px;margin-right:6px;
+border-radius:3px;font-size:12px}
+"""
+
+
+def _png(fig) -> str:
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=110, bbox_inches="tight")
+    plt.close(fig)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def _fmt(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, (bool, np.bool_)):
+        return "oui" if v else "non"
+    if isinstance(v, float):
+        if math.isnan(v):
+            return "–"
+        return f"{v:.3f}" if abs(v) < 1 and v != 0 else (f"{v:.0f}" if v == int(v) else f"{v:.1f}")
+    return html.escape(str(v))
+
+
+def _day_figure(m: pd.DataFrame, date: str) -> str:
+    sub = m[m["has_data"] | (m["pas"] > 0)]
+    if sub.empty:
+        return ""
+    t0 = sub["t_local"].iloc[0] - pd.Timedelta(minutes=15)
+    t1 = sub["t_local"].iloc[-1] + pd.Timedelta(minutes=15)
+    w = m[(m["t_local"] >= t0) & (m["t_local"] <= t1)]
+    x = w["t_local"].dt.tz_localize(None)
+    fig, (a0, a1, a2) = plt.subplots(3, 1, figsize=(11, 4.6), sharex=True,
+                                     gridspec_kw={"height_ratios": [0.35, 2, 1]})
+    width = 1 / 1440
+    has = w["has_data"].to_numpy()
+    nw = w["non_port"].to_numpy() & has
+    pose = w["telephone_pose"].to_numpy() & has if "telephone_pose" in w else np.zeros(len(w), bool)
+    cls = w["classe_enmo"].to_numpy()
+    # bandeau : classe d'intensité de chaque minute
+    ribbon = []
+    for c, h, n, p_ in zip(cls, has, nw, pose):
+        if not h:
+            ribbon.append("#ffffff")
+        elif p_:
+            ribbon.append(COLORS["pose"])
+        elif n:
+            ribbon.append(COLORS[-1])
+        else:
+            ribbon.append(COLORS.get(int(c), "#ffffff"))
+    a0.bar(x, 1, width=width, color=ribbon, align="edge")
+    a0.set_yticks([])
+    a0.set_ylim(0, 1)
+    a0.set_title(date, loc="left", fontsize=11)
+    enmo = np.nan_to_num(w["enmo_mg"].to_numpy(), nan=0.0)
+    bar_cols = [COLORS.get(int(c), "#ffffff") if h and not n else "#cccccc"
+                for c, h, n in zip(cls, has, nw)]
+    a1.bar(x, np.clip(enmo, 0, 600), width=width, color=bar_cols, align="edge")
+    a1.set_ylabel("ENMO (mg)")
+    top = np.nanpercentile(enmo[has], 99.5) * 1.2 if has.any() else 100
+    a1.set_ylim(0, max(100, min(600, top)))
+    a2.bar(x, w["pas"], width=width, color="#4a7c59", align="edge")
+    a2.set_ylabel("pas/min")
+    a2.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
+    for a in (a0, a1, a2):
+        a.spines[["top", "right"]].set_visible(False)
+    a0.spines[["left", "bottom"]].set_visible(False)
+    fig.tight_layout()
+    return _png(fig)
+
+
+def _hourly_figure(hp: pd.DataFrame) -> str:
+    if hp.empty:
+        return ""
+    g = hp.groupby("heure")[["pas", "mvpa_min", "sedentaire_min"]].mean()
+    fig, ax = plt.subplots(figsize=(11, 2.8))
+    ax.bar(g.index, g["pas"], color="#4a7c59")
+    ax.set_xlabel("heure")
+    ax.set_ylabel("pas (moyenne)")
+    ax.set_xticks(range(int(g.index.min()), int(g.index.max()) + 1))
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    return _png(fig)
+
+
+def _participant_html(r, cfg: dict) -> str:
+    meta = r.meta
+    days = pd.DataFrame(r.days)
+    out = [f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>"
+           f"<title>AccéléroAP – {html.escape(r.participant)}</title><style>{CSS}</style></head><body>"]
+    out.append(f"<h1>Participant {html.escape(r.participant)}</h1>")
+    out.append("<p class='muted'>"
+               f"Téléphone : {html.escape(str(meta.get('fabricant', '')))} "
+               f"{html.escape(str(meta.get('modele', '')))} · "
+               f"Emplacement déclaré : {html.escape(str(meta.get('emplacement_telephone', 'non renseigné')))} · "
+               f"Seuils ENMO : {html.escape(cfg['intensite']['jeu_enmo'])} · "
+               f"Période : {html.escape(cfg['periode']['mode'])}</p>")
+    cal = r.calibration
+    if cal is not None:
+        txt = (f"appliquée (erreur {cal.error_before_mg:.1f} → {cal.error_after_mg:.1f} mg, "
+               f"{cal.n_windows} fenêtres)" if cal.applied else f"non appliquée : {cal.reason}")
+        out.append(f"<p class='muted'>Autocalibration : {html.escape(txt)}</p>")
+    for msg in r.messages:
+        out.append(f"<p class='warn'>{html.escape(msg)}</p>")
+    if not days.empty:
+        out.append("<h2>Résumé par jour</h2><table><tr>")
+        cols = [(k, lab) for k, lab in KEY_VARS if k in days.columns]
+        out.append("".join(f"<th>{html.escape(lab)}</th>" for _, lab in cols) + "</tr>")
+        for _, row in days.iterrows():
+            out.append("<tr>" + "".join(f"<td>{_fmt(row[k])}</td>" for k, _ in cols) + "</tr>")
+        out.append("</table>")
+        out.append("<p class='muted'>Toutes les variables sont dans synthese_jours.csv et "
+                   "synthese.xlsx (feuille « dictionnaire » pour les définitions).</p>")
+    hp = pd.concat(r.hourly) if r.hourly else pd.DataFrame()
+    img = _hourly_figure(hp)
+    if img:
+        out.append(f"<h2>Profil horaire des pas</h2><img src='{img}' alt='Pas par heure'>")
+    out.append("<h2>Journées</h2><div class='legend'>" + "".join(
+        f"<span style='background:{COLORS[k]}'>{LABELS[k]}</span>" for k in (0, 1, 2, 3, -1, "pose"))
+        + "</div>")
+    for date, m in r.minutes.items():
+        img = _day_figure(m, date)
+        if img:
+            out.append(f"<img src='{img}' alt='Journée du {date}'>")
+    out.append("</body></html>")
+    return "\n".join(out)
+
+
+def write_reports(results, out_dir: Path, cfg: dict) -> None:
+    rdir = Path(out_dir) / "rapports"
+    rdir.mkdir(parents=True, exist_ok=True)
+    links = []
+    for r in results:
+        fname = f"rapport_{''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in r.participant)}.html"
+        (rdir / fname).write_text(_participant_html(r, cfg), encoding="utf-8")
+        nvalid = sum(1 for d in r.days if d.get("jour_valide"))
+        links.append(f"<tr><td><a href='{fname}'>{html.escape(r.participant)}</a></td>"
+                     f"<td>{len(r.days)}</td><td>{nvalid}</td></tr>")
+    index = (f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><title>AccéléroAP – "
+             f"rapports</title><style>{CSS}</style></head><body><h1>Rapports AccéléroAP</h1>"
+             "<table><tr><th>Participant</th><th>Jours</th><th>Jours valides</th></tr>"
+             + "".join(links) + "</table></body></html>")
+    (rdir / "index.html").write_text(index, encoding="utf-8")

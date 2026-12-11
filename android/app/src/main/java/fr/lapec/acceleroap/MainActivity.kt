@@ -1,0 +1,547 @@
+package fr.lapec.acceleroap
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(
+                colorScheme = lightColorScheme(
+                    primary = Color(0xFF1F5F8B),
+                    secondary = Color(0xFF4A7C59),
+                )
+            ) { App() }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------- utilitaires
+private val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
+
+private fun hhmm(ms: Long): String =
+    if (ms <= 0) "–" else Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(HHMM)
+
+private fun formatDate(date: String): String = try {
+    LocalDate.parse(date).format(DAY_FMT).replaceFirstChar { it.titlecase(Locale.FRENCH) }
+} catch (e: Exception) {
+    date
+}
+
+private fun mb(bytes: Long?): String =
+    String.format(Locale.FRENCH, "%.1f Mo", (bytes ?: 0L) / 1_000_000.0)
+
+private fun hoursMinutes(min: Int): String = if (min < 60) "$min min" else "${min / 60} h ${"%02d".format(min % 60)}"
+
+// ----------------------------------------------------------------------------- application
+@Composable
+fun App() {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    val storage = remember { Storage(ctx) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    LaunchedEffect(Unit) {
+        val wanted = buildList {
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACTIVITY_RECOGNITION)
+        }
+        val missing = wanted.filter {
+            ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
+    }
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Aujourd'hui" to "◉", "Historique" to "☰", "Export" to "⇪", "Réglages" to "⚙")
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                tabs.forEachIndexed { i, (label, symbol) ->
+                    NavigationBarItem(
+                        selected = tab == i,
+                        onClick = { tab = i },
+                        icon = { Text(symbol) },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (tab) {
+                0 -> TodayScreen(prefs, storage)
+                1 -> HistoryScreen(prefs, storage)
+                2 -> ExportScreen(prefs, storage)
+                else -> SettingsScreen(prefs, storage)
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------- aujourd'hui
+@Composable
+fun TodayScreen(prefs: Prefs, storage: Storage) {
+    val ctx = LocalContext.current
+    val recording by LiveState.recording.collectAsState()
+    val since by LiveState.since.collectAsState()
+    val until by LiveState.until.collectAsState()
+    val liveToday by LiveState.today.collectAsState()
+    val liveDate by LiveState.todayDate.collectAsState()
+    val lastSample by LiveState.lastSampleMs.collectAsState()
+    val error by LiveState.error.collectAsState()
+    val today = LocalDate.now().toString()
+    var stored by remember { mutableStateOf<List<MinuteRecord>>(emptyList()) }
+    LaunchedEffect(recording, today) {
+        stored = withContext(Dispatchers.IO) { storage.readEpochs(today) }
+    }
+    val records = if (recording && liveDate == today) liveToday else stored
+    val s = remember(records) { DaySummary.from(today, records) }
+    var askId by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(formatDate(today), style = MaterialTheme.typography.headlineSmall)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (recording) {
+                    Text("Enregistrement en cours depuis ${hhmm(since)}", fontWeight = FontWeight.Medium)
+                    Text("Arrêt automatique à ${hhmm(until)}", style = MaterialTheme.typography.bodySmall)
+                    if (lastSample > 0) {
+                        Text("Dernière mesure reçue : ${hhmm(lastSample)}",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = { RecordingService.stop(ctx) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Arrêter l'enregistrement")
+                    }
+                } else {
+                    Text("Enregistrement arrêté", fontWeight = FontWeight.Medium)
+                    Text("Lancez l'enregistrement en arrivant au travail ; il s'arrête tout seul après " +
+                        "${prefs.maxHours} h.", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = {
+                            if (prefs.participant.isBlank()) askId = true else RecordingService.start(ctx)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Démarrer l'enregistrement") }
+                }
+            }
+        }
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+
+        if (prefs.showResults) {
+            val goal = prefs.stepGoal.coerceAtLeast(1)
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Pas", style = MaterialTheme.typography.labelLarge)
+                    Text("${s.steps}", style = MaterialTheme.typography.displaySmall)
+                    LinearProgressIndicator(
+                        progress = { (s.steps / goal.toFloat()).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Objectif : $goal pas", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Minutes actives", hoursMinutes(s.activeMinutes), "marche rapide ou plus", Modifier.weight(1f))
+                StatCard("Pauses actives", "${s.activeBreaks}", "fins de périodes immobiles", Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatCard("Temps immobile", hoursMinutes(s.stillMinutes), "téléphone posé compris", Modifier.weight(1f))
+                StatCard("Plus longue immobilité", hoursMinutes(s.longestStill), "d'affilée", Modifier.weight(1f))
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Pas par heure", style = MaterialTheme.typography.labelLarge)
+                    HourlyChart(s.stepsByHour)
+                }
+            }
+        } else {
+            Text("Mode étude : les résultats ne sont pas affichés pendant la mesure.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        Text("Gardez le téléphone sur vous toute la journée, de préférence dans la poche avant " +
+            "du pantalon. Posé sur une table, il ne mesure plus votre activité.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+    if (askId) {
+        AlertDialog(
+            onDismissRequest = { askId = false },
+            confirmButton = { TextButton(onClick = { askId = false }) { Text("OK") } },
+            title = { Text("Identifiant manquant") },
+            text = { Text("Saisissez votre identifiant de participant dans l'onglet Réglages avant de démarrer.") },
+        )
+    }
+}
+
+@Composable
+fun StatCard(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(value, style = MaterialTheme.typography.titleLarge)
+            Text(sub, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+fun HourlyChart(steps: IntArray) {
+    val withData = steps.indices.filter { steps[it] > 0 }
+    var first = withData.minOrNull() ?: 8
+    var last = withData.maxOrNull() ?: 18
+    if (last - first < 9) {
+        last = minOf(23, first + 9)
+        first = maxOf(0, last - 9)
+    }
+    val hours = (first..last).toList()
+    val maxV = hours.maxOf { steps[it] }.coerceAtLeast(1)
+    val color = MaterialTheme.colorScheme.primary
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(110.dp)) {
+            val w = size.width / hours.size
+            hours.forEachIndexed { i, h ->
+                val bh = size.height * steps[h] / maxV.toFloat()
+                drawRect(color, topLeft = Offset(i * w + w * 0.15f, size.height - bh), size = Size(w * 0.7f, bh))
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text("${first} h", style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.weight(1f))
+            Text("${last} h", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------- historique
+@Composable
+fun HistoryScreen(prefs: Prefs, storage: Storage) {
+    var days by remember { mutableStateOf<List<DaySummary>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        days = withContext(Dispatchers.IO) {
+            storage.listDays().map { DaySummary.from(it, storage.readEpochs(it)) }
+        }
+    }
+    LazyColumn(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { Text("Historique", style = MaterialTheme.typography.headlineSmall) }
+        if (days.isEmpty()) item { Text("Aucun jour enregistré pour l'instant.") }
+        items(days) { d ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(formatDate(d.date), fontWeight = FontWeight.Medium)
+                    Text("${hoursMinutes(d.minutesRecorded)} enregistrées",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (prefs.showResults) {
+                        Text("${d.steps} pas · ${hoursMinutes(d.activeMinutes)} actives · " +
+                            "plus longue immobilité ${hoursMinutes(d.longestStill)}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------- export
+@Composable
+fun ExportScreen(prefs: Prefs, storage: Storage) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val recording by LiveState.recording.collectAsState()
+    var days by remember { mutableStateOf(listOf<String>()) }
+    var sizes by remember { mutableStateOf(mapOf<String, Long>()) }
+    var exported by remember { mutableStateOf(prefs.exportedDays) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    fun reload() {
+        scope.launch {
+            val d = withContext(Dispatchers.IO) { storage.listDays() }
+            sizes = withContext(Dispatchers.IO) { d.associateWith { storage.daySizeBytes(it) } }
+            days = d
+            selected = d.filter { it !in exported }.toSet()
+        }
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Export des données", style = MaterialTheme.typography.headlineSmall)
+        Text("Participant : ${prefs.participant.ifBlank { "non renseigné" }}")
+        Text("Cochez les jours à envoyer. L'archive (.zip) peut être envoyée par courriel, " +
+            "déposée sur un espace de stockage ou copiée sur un ordinateur.",
+            style = MaterialTheme.typography.bodySmall)
+        if (days.isEmpty()) Text("Aucune donnée enregistrée.")
+        days.forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = d in selected,
+                    onCheckedChange = { c -> selected = if (c) selected + d else selected - d },
+                )
+                Text(formatDate(d) + " · " + mb(sizes[d]) + if (d in exported) " · déjà exporté" else "")
+            }
+        }
+        Button(
+            enabled = selected.isNotEmpty() && !busy,
+            onClick = {
+                busy = true
+                message = "Préparation de l'archive…"
+                scope.launch {
+                    try {
+                        val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+                        val sensor = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                        val chosen = selected.toList()
+                        val file = withContext(Dispatchers.IO) { storage.export(prefs, chosen, sensor) }
+                        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/zip"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        ctx.startActivity(Intent.createChooser(send, "Envoyer les données"))
+                        prefs.exportedDays = prefs.exportedDays + chosen
+                        exported = prefs.exportedDays
+                        message = "Archive prête : ${file.name} (${mb(file.length())})"
+                    } catch (e: Exception) {
+                        message = "Erreur pendant l'export : ${e.message}"
+                    } finally {
+                        busy = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Exporter la sélection") }
+        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        OutlinedButton(
+            enabled = !recording && days.any { it in exported },
+            onClick = { confirmDelete = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Effacer du téléphone les jours déjà exportés") }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val today = LocalDate.now().toString()
+                    val toDelete = days.filter { it in exported && it != today }
+                    confirmDelete = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { storage.deleteDays(toDelete) }
+                        reload()
+                    }
+                }) { Text("Effacer") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
+            title = { Text("Effacer les données exportées ?") },
+            text = {
+                Text("Les fichiers des jours déjà exportés (sauf aujourd'hui) seront effacés du " +
+                    "téléphone. Vérifiez d'abord que l'archive a bien été reçue : l'effacement est définitif.")
+            },
+        )
+    }
+}
+
+// ----------------------------------------------------------------------------- réglages
+@Composable
+fun SettingsScreen(prefs: Prefs, storage: Storage) {
+    val ctx = LocalContext.current
+    val recording by LiveState.recording.collectAsState()
+    val sensorInfo by LiveState.sensorInfo.collectAsState()
+    var participant by remember { mutableStateOf(prefs.participant) }
+    var placement by remember { mutableStateOf(prefs.placement) }
+    var goal by remember { mutableStateOf(prefs.stepGoal.toString()) }
+    var maxH by remember { mutableStateOf(prefs.maxHours.toString()) }
+    var show by remember { mutableStateOf(prefs.showResults) }
+    var reminder by remember { mutableStateOf(prefs.reminderEnabled) }
+    var reminderTime by remember {
+        mutableStateOf("%02d:%02d".format(prefs.reminderHour, prefs.reminderMinute))
+    }
+    var weekdays by remember { mutableStateOf(prefs.reminderWeekdaysOnly) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Réglages", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            value = participant,
+            onValueChange = { participant = it; prefs.participant = it },
+            label = { Text("Identifiant du participant") },
+            singleLine = true,
+            enabled = !recording,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Où portez-vous le téléphone la plupart du temps ?", fontWeight = FontWeight.Medium)
+        Prefs.PLACEMENTS.forEach { (key, label) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { placement = key; prefs.placement = key },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = placement == key, onClick = { placement = key; prefs.placement = key })
+                Text(label)
+            }
+        }
+        OutlinedTextField(
+            value = goal,
+            onValueChange = { v ->
+                goal = v.filter { it.isDigit() }.take(6)
+                goal.toIntOrNull()?.let { prefs.stepGoal = it }
+            },
+            label = { Text("Objectif de pas affiché") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = maxH,
+            onValueChange = { v ->
+                maxH = v.filter { it.isDigit() }.take(2)
+                maxH.toIntOrNull()?.let { prefs.maxHours = it }
+            },
+            label = { Text("Arrêt automatique après (heures)") },
+            singleLine = true,
+            enabled = !recording,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Afficher les résultats au participant", Modifier.weight(1f))
+            Switch(checked = show, onCheckedChange = { show = it; prefs.showResults = it })
+        }
+        Text("Désactivez pour une mesure « à l'aveugle » (mode étude).",
+            style = MaterialTheme.typography.bodySmall)
+        HorizontalDivider()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Rappel quotidien pour démarrer", Modifier.weight(1f))
+            Switch(checked = reminder, onCheckedChange = {
+                reminder = it; prefs.reminderEnabled = it; Reminder.schedule(ctx)
+            })
+        }
+        OutlinedTextField(
+            value = reminderTime,
+            onValueChange = { v ->
+                reminderTime = v.take(5)
+                val parts = reminderTime.split(":")
+                val h = parts.getOrNull(0)?.toIntOrNull()
+                val m = parts.getOrNull(1)?.toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) {
+                    prefs.reminderHour = h; prefs.reminderMinute = m; Reminder.schedule(ctx)
+                }
+            },
+            label = { Text("Heure du rappel (HH:MM)") },
+            singleLine = true,
+            enabled = reminder,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Seulement du lundi au vendredi", Modifier.weight(1f))
+            Switch(checked = weekdays, onCheckedChange = { weekdays = it; prefs.reminderWeekdaysOnly = it })
+        }
+        HorizontalDivider()
+        OutlinedButton(
+            onClick = {
+                try {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Réglages d'optimisation de la batterie") }
+        Text("Pour un enregistrement fiable, retirez AccéléroAP de l'optimisation de la batterie : " +
+            "certaines marques (Xiaomi, Huawei, Samsung…) arrêtent sinon l'enregistrement.",
+            style = MaterialTheme.typography.bodySmall)
+        val info = sensorInfo.ifBlank {
+            val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+            val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true)
+                ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            if (acc == null) "aucun accéléromètre" else
+                "${acc.name} (${acc.vendor}) · réveil : ${if (acc.isWakeUpSensor) "oui" else "non"}"
+        }
+        Text("Capteur : $info", style = MaterialTheme.typography.bodySmall)
+        Text("Dossier des données : ${storage.root.absolutePath}", style = MaterialTheme.typography.bodySmall)
+    }
+}
