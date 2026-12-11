@@ -342,7 +342,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
             onDismissRequest = { askId = false },
             confirmButton = { TextButton(onClick = { askId = false }) { Text("OK") } },
             title = { Text("Identifiant manquant") },
-            text = { Text("Saisissez votre identifiant de participant dans l'onglet Réglages avant de démarrer.") },
+            text = { Text("Saisissez votre code d'anonymat (3 lettres + 3 chiffres) dans l'onglet Réglages avant de démarrer.") },
         )
     }
 }
@@ -582,8 +582,18 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
         Text("Réglages", style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
             value = participant,
-            onValueChange = { participant = it; prefs.participant = it },
-            label = { Text("Identifiant du participant") },
+            onValueChange = {
+                participant = it.uppercase().filter { c -> !c.isWhitespace() }
+                prefs.participant = participant
+            },
+            label = { Text("Code d'anonymat (3 lettres + 3 chiffres)") },
+            placeholder = { Text("ABC123") },
+            isError = participant.isNotBlank() && !Regex("^[A-Z]{3}[0-9]{3}$").matches(participant),
+            supportingText = {
+                if (participant.isNotBlank() && !Regex("^[A-Z]{3}[0-9]{3}$").matches(participant)) {
+                    Text("Format attendu : 3 lettres puis 3 chiffres, comme dans la fiche des participants.")
+                }
+            },
             singleLine = true,
             enabled = !recording,
             modifier = Modifier.fillMaxWidth(),

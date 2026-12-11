@@ -150,16 +150,16 @@ donnée ne quitte l'ordinateur.
 * **Profil horaire** : pas, MVPA, sédentarité ou ENMO par heure.
 * **Tableau** : par jour ou par participant, export CSV pour Excel.
 
-**Fichier des participants (facultatif)** : `participants.csv` (séparateur `;` ou `,`) ou
-`participants.xlsx`, à côté de la base, ou choisi dans la fenêtre. Première colonne :
-l'identifiant saisi dans l'appli ; colonnes suivantes : ce que vous voulez (groupe, sexe,
-tranche d'âge…). Exemple :
-
-```
-participant;groupe;sexe
-P01;APA;F
-P02;Témoin;H
-```
+**Fiche des participants** : bouton *Ouvrir la fiche…* dans la fenêtre. Colonnes prévues :
+code d'anonymat (3 lettres + 3 chiffres, celui saisi dans l'appli), groupe, sexe, date de
+naissance, date d'inclusion, âge (calculé à la date d'inclusion), taille, poids, IMC (calculé),
+remarques, et des colonnes libres (*Ajouter une colonne…*). Chaque ligne enregistrée est
+écrite dans `participants.csv` à côté de la base (séparateur `;`, s'ouvre dans Excel). La
+fiche signale les codes présents dans les données mais absents de la fiche, et inversement.
+Dans l'explorateur, groupe, sexe et colonnes libres deviennent des filtres et des critères de
+comparaison ; âge, taille, poids et IMC des variables décrivant l'échantillon. La date de
+naissance et les remarques ne sont jamais copiées dans l'explorateur. La fiche contient des
+données personnelles : gardez-la avec la base, dans un dossier auquel vous seul avez accès.
 
 ### Installation avec Python (Windows, Mac, Linux)
 

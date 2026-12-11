@@ -243,10 +243,12 @@ class App:
         self.e_res.grid(row=4, column=0, sticky="ew", **pad)
         self.b_res = ttk.Button(f2, text="Parcourir…", command=self._pick_results)
         self.b_res.grid(row=4, column=1, **pad)
-        ttk.Label(f2, text="Fichier des participants (facultatif : groupe, sexe… pour filtrer et comparer "
-                           "dans l'explorateur) :").grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Label(f2, text="Fiche des participants (code, groupe, sexe, âge, IMC… pour filtrer et comparer "
+                           "dans l'explorateur) — vide : participants.csv à côté des résultats").grid(
+            row=5, column=0, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Entry(f2, textvariable=self.v["participants"]).grid(row=6, column=0, sticky="ew", **pad)
         ttk.Button(f2, text="Choisir…", command=self._pick_participants).grid(row=6, column=1, **pad)
+        ttk.Button(f2, text="Ouvrir la fiche…", command=self._open_register).grid(row=6, column=2, **pad)
 
         # 3. Paramètres
         f3 = ttk.LabelFrame(main, text=" 3. Paramètres d'analyse (facultatif : sinon réglages par défaut) ", padding=8)
@@ -365,6 +367,22 @@ class App:
             filetypes=[("Tableau", "*.csv *.xlsx *.xls"), ("Tous les fichiers", "*.*")])
         if f:
             self.v["participants"].set(f)
+
+    def _register_paths(self) -> tuple[Path, Path]:
+        s = self._settings()
+        folder = Path(s["base"]).parent if s["sortie"] == "base" else Path(s["resultats"] or ".")
+        path = Path(s["participants"]) if s["participants"] else folder / "participants.csv"
+        return path, folder
+
+    def _open_register(self):
+        from .fiche import open_register_window
+        path, folder = self._register_paths()
+        save_settings(self._settings())
+        try:
+            open_register_window(self.root, path, folder)
+        except Exception as e:  # noqa: BLE001
+            from tkinter import messagebox
+            messagebox.showerror(TITRE, f"Impossible d'ouvrir la fiche : {e}")
 
     def _pick_config(self):
         from tkinter import filedialog

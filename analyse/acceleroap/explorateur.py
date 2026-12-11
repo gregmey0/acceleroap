@@ -64,7 +64,13 @@ LABELS: list[tuple[str, str, str, str]] = [
     ("cadence_pic_1min", "Cadence de la minute la plus active", "pas/min", "Pas et cadence"),
     ("cadence_pic_30min", "Cadence des 30 min les plus actives", "pas/min", "Pas et cadence"),
     ("cadence_temps_mvpa_min", "Temps à ≥ 100 pas/min", "min", "Pas et cadence"),
+    ("age_ans", "Âge", "ans", "Participants (fiche)"),
+    ("taille_cm", "Taille", "cm", "Participants (fiche)"),
+    ("poids_kg", "Poids", "kg", "Participants (fiche)"),
+    ("imc", "IMC", "kg/m²", "Participants (fiche)"),
 ]
+# jamais copiés dans la page (données personnelles ou texte libre)
+PRIVATE = {"date_naissance", "date_inclusion", "remarques"}
 
 HOURLY_VARS = [
     ("pas", "Pas", "pas"),
@@ -163,6 +169,30 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
         days["jour_valide"] = days["jour_valide"].astype(bool)
     days["participant"] = days["participant"].astype(str)
     defs = _definitions(cfg)
+    defs.update({"age_ans": "Âge à la date d'inclusion (ou au jour de l'analyse), d'après la fiche des participants",
+                 "taille_cm": "Taille, d'après la fiche des participants",
+                 "poids_kg": "Poids, d'après la fiche des participants",
+                 "imc": "Indice de masse corporelle (poids / taille²), calculé dans la fiche des participants"})
+
+    # fiche des participants : critères (texte, peu de valeurs) et variables numériques
+    info, groupings = None, []
+    if participants is not None and not participants.empty:
+        info = participants[participants["participant"].astype(str).isin(days["participant"].unique())].copy()
+        for c in info.columns:
+            if c == "participant" or c in PRIVATE:
+                continue
+            vals = info[c].astype(str).str.strip()
+            vals = vals[(vals != "") & (vals.str.lower() != "nan")]
+            if vals.empty:
+                continue
+            parsed = pd.to_numeric(vals.str.replace(",", ".", regex=False), errors="coerce")
+            if parsed.notna().all():
+                m = dict(zip(info["participant"].astype(str),
+                             pd.to_numeric(info[c].astype(str).str.replace(",", ".", regex=False), errors="coerce")))
+                days[c] = days["participant"].map(m)
+            elif vals.nunique() <= 12:
+                groupings.append(c)
+        info = info[["participant"] + groupings]
 
     numeric = [c for c in days.columns
                if c not in ("participant", "date", "jour_semaine", "debut", "fin", "jour_valide")
@@ -178,10 +208,6 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
     if not hourly.empty:
         hourly["participant"] = hourly["participant"].astype(str)
 
-    info = None
-    if participants is not None and not participants.empty:
-        info = participants[participants["participant"].isin(days["participant"].unique())]
-    groupings = [c for c in info.columns if c != "participant"] if info is not None else []
 
     try:
         thr = cfg["seuils_enmo"][cfg["intensite"]["jeu_enmo"]]
