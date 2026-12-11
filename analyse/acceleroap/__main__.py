@@ -5,6 +5,7 @@
     python -m acceleroap analyser <exports> [-s resultats] [-c config.toml]
     python -m acceleroap config mon_etude.toml
     python -m acceleroap simuler donnees_test [--participants 2] [--jours 3]
+    python -m acceleroap interface        (fenêtre, sans ligne de commande)
 """
 from __future__ import annotations
 
@@ -43,7 +44,12 @@ def main(argv=None) -> int:
     s.add_argument("--jours", type=int, default=3)
     s.add_argument("--graine", type=int, default=1)
 
+    sub.add_parser("interface", help="ouvrir la fenêtre d'analyse (sans ligne de commande)")
+
     args = ap.parse_args(argv)
+    if args.cmd == "interface":
+        from .interface import main as interface_main
+        return interface_main([])
     if args.cmd == "config":
         from .config import write_default
         print(f"Paramètres écrits dans {write_default(args.fichier)}")

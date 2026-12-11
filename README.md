@@ -23,9 +23,10 @@ Un test automatique le vérifie (`analyse/tests`).
 2. Créer un « mot de passe d'application » Nextcloud (Paramètres personnels > Sécurité) pour
    l'outil d'analyse, et noter l'adresse WebDAV du dossier (Fichiers > Paramètres des
    fichiers > WebDAV, + `/AcceleroAP_depot`).
-3. Installer Python et l'outil (`pip install -r analyse/requirements.txt`), puis écrire un
-   fichier de paramètres (`python -m acceleroap config mon_etude.toml`) avec la section
-   `[nextcloud]` remplie.
+3. Sous Windows : télécharger **AcceleroAP-Analyse.exe** (page Releases) ; rien d'autre à
+   installer. Ailleurs : installer Python et l'outil (`pip install -r analyse/requirements.txt`),
+   puis écrire un fichier de paramètres (`python -m acceleroap config mon_etude.toml`) avec la
+   section `[nextcloud]` remplie.
 
 **Pour chaque participant (5 minutes)**
 4. Installer l'APK, puis dans Réglages : identifiant, emplacement du téléphone, lien de
@@ -36,7 +37,8 @@ Un test automatique le vérifie (`analyse/tests`).
 6. La journée part seule au laboratoire ; l'appli affiche « Journée envoyée au laboratoire ✓ ».
 
 **Quand vous voulez (chercheur)**
-7. Une commande récupère les nouvelles archives sur Nextcloud et met la base à jour :
+7. Dans AcceleroAP-Analyse.exe, *Lancer l'analyse* ; ou, en ligne de commande, une commande
+   récupère les nouvelles archives sur Nextcloud et met la base à jour :
    ```bash
    python -m acceleroap base -b etude/acceleroap_etude.sqlite -c mon_etude.toml
    ```
@@ -105,7 +107,28 @@ Les données restent sur le téléphone, dans `Android/data/fr.lapec.acceleroap/
 
 ## 2. L'outil d'analyse
 
-### Installation (une fois)
+### Sous Windows, sans rien installer (le plus simple)
+
+1. Page **Releases** du dépôt GitHub > « AccéléroAP – outil d'analyse pour Windows » >
+   télécharger **AcceleroAP-Analyse.exe**.
+2. Double-cliquer dessus. Au premier lancement, Windows peut afficher « Windows a protégé
+   votre ordinateur » : *Informations complémentaires* > *Exécuter quand même*. L'ouverture
+   prend 10 à 20 secondes.
+3. Dans la fenêtre :
+   * **1. Données** : le dossier qui contient les archives `.zip` (dossier Nextcloud
+     synchronisé, téléchargement…), ou directement le dépôt Nextcloud (adresse WebDAV +
+     identifiant ; le mot de passe d'application est demandé à chaque lancement) ;
+   * **2. Résultats** : le fichier de la base de l'étude (dans un dossier auquel vous seul avez
+     accès), ou un dossier pour une analyse ponctuelle ;
+   * **3. Paramètres** (facultatif) : un fichier de paramètres, ou *Créer un fichier de
+     paramètres…* pour en écrire un commenté à modifier.
+4. **Lancer l'analyse**. Les rapports (graphiques par participant et par jour) s'ouvrent dans
+   le navigateur ; les boutons du bas ouvrent le tableau Excel et le dossier des résultats.
+
+*Essai avec des données simulées* montre le résultat sans données réelles. La fenêtre fait
+exactement la même chose que les commandes ci-dessous (`base` et `analyser`).
+
+### Installation avec Python (Windows, Mac, Linux)
 
 Python 3.10 ou plus récent :
 

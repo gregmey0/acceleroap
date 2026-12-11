@@ -1,0 +1,58 @@
+# Construit l'outil d'analyse en programme Windows autonome (sans Python à installer),
+# le vérifie sur des données simulées, puis le publie dans « Releases »
+# (version « analyse-windows », remplacée à chaque envoi).
+name: Outil d'analyse Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "analyse/**"
+      - ".github/workflows/analyse-windows.yml"
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: analyse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt pyinstaller tzdata
+      - name: Construire AcceleroAP-Analyse.exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name AcceleroAP-Analyse
+          --add-data "acceleroap/config_defaut.toml;acceleroap"
+          --collect-data tzdata
+          AcceleroAP_Analyse.py
+      - name: Vérifier l'exécutable (analyse de données simulées, puis ouverture de la fenêtre)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\AcceleroAP-Analyse.exe" -ArgumentList "--test-auto", "$env:RUNNER_TEMP\test_auto.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\test_auto.log"
+          if ($p.ExitCode -ne 0) { throw "Analyse de contrôle en échec" }
+          $p = Start-Process -FilePath "dist\AcceleroAP-Analyse.exe" -ArgumentList "--test-gui", "$env:RUNNER_TEMP\test_gui.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\test_gui.log"
+          if ($p.ExitCode -ne 0) { throw "Ouverture de la fenêtre en échec" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AcceleroAP-Analyse-windows
+          path: analyse/dist/AcceleroAP-Analyse.exe
+      - name: Publier dans « Releases »
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete analyse-windows --yes --cleanup-tag || true
+          gh release create analyse-windows dist/AcceleroAP-Analyse.exe --prerelease \
+            --title "AccéléroAP – outil d'analyse pour Windows" \
+            --notes "Programme compilé automatiquement (commit ${GITHUB_SHA::7}), sans Python à installer. Téléchargez AcceleroAP-Analyse.exe et double-cliquez dessus. Au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires » puis « Exécuter quand même ». L'ouverture prend 10 à 20 secondes."
