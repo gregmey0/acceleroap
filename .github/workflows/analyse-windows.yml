@@ -31,6 +31,7 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed
           --name AcceleroAP-Analyse
           --add-data "acceleroap/config_defaut.toml;acceleroap"
+          --add-data "acceleroap/static;acceleroap/static"
           --collect-data tzdata
           AcceleroAP_Analyse.py
       - name: Vérifier l'exécutable (analyse de données simulées, puis ouverture de la fenêtre)

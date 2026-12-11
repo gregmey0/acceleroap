@@ -130,3 +130,7 @@ copie_locale = ""          # dossier de la copie locale (défaut : archives_recu
 rapport_html = true
 excel = true
 epoques_5s = false         # écrire aussi le fichier des époques de 5 s (volumineux)
+# Fichier des participants pour l'explorateur (groupe, sexe… : une colonne par critère, la
+# première = identifiant). Vide : participants.csv ou .xlsx cherché à côté de la base ou des
+# résultats, puis dans le dossier des archives.
+fichier_participants = ""

@@ -131,6 +131,36 @@ Les données restent sur le téléphone, dans `Android/data/fr.lapec.acceleroap/
 *Essai avec des données simulées* montre le résultat sans données réelles. La fenêtre fait
 exactement la même chose que les commandes ci-dessous (`base` et `analyser`).
 
+### Explorateur des données
+
+Chaque analyse produit aussi `explorateur.html`, à côté de la base (ou dans le dossier des
+résultats), ouvert automatiquement dans le navigateur. Il fonctionne hors ligne : aucune
+donnée ne quitte l'ordinateur.
+
+* **Filtres** : participants, groupes (si un fichier des participants est fourni), jours
+  valides, jours de la semaine, période.
+* **Répartition du temps** : camembert de la journée moyenne (assis, debout immobile,
+  léger, modéré, vigoureux, non porté, sans données), ou un camembert par participant ou par
+  jour ; en minutes ou en %.
+* **Variables** : une variable par participant (moyenne de ses jours, IC 95 %) ou par jour,
+  avec n, moyenne, écart-type, IC 95 %, médiane, min, max.
+* **Comparaisons** : semaine / week-end (apparié, mêmes participants) ou groupes de
+  participants (Welch) ; différence avec IC 95 %, taille d'effet (dz ou g de Hedges) avec
+  IC 95 %, et p. Chaque participant compte une fois (moyenne de ses jours).
+* **Profil horaire** : pas, MVPA, sédentarité ou ENMO par heure.
+* **Tableau** : par jour ou par participant, export CSV pour Excel.
+
+**Fichier des participants (facultatif)** : `participants.csv` (séparateur `;` ou `,`) ou
+`participants.xlsx`, à côté de la base, ou choisi dans la fenêtre. Première colonne :
+l'identifiant saisi dans l'appli ; colonnes suivantes : ce que vous voulez (groupe, sexe,
+tranche d'âge…). Exemple :
+
+```
+participant;groupe;sexe
+P01;APA;F
+P02;Témoin;H
+```
+
 ### Installation avec Python (Windows, Mac, Linux)
 
 Python 3.10 ou plus récent :

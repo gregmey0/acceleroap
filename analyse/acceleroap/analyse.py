@@ -238,6 +238,13 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
     if cfg["sorties"]["rapport_html"]:
         from .rapport import write_reports
         write_reports(results, out, cfg)
+    try:
+        from .explorateur import find_participants_file, read_participants, write_explorer
+        info = read_participants(cfg["sorties"].get("fichier_participants") or find_participants_file(out, input_path))
+        write_explorer(days_df, hourly_df, out / "explorateur.html", cfg, info)
+        log(f"Explorateur des données : {out / 'explorateur.html'}")
+    except Exception as e:  # noqa: BLE001
+        log(f"Explorateur non créé : {e}")
     log(f"Résultats écrits dans {out}")
     return {"jours": days_df, "participants": part_df, "horaire": hourly_df, "resultats": results}
 

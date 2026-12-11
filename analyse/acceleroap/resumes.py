@@ -62,6 +62,8 @@ def summarize_day(m: pd.DataFrame, short: pd.DataFrame, cfg: dict, use_posture: 
     res["duree_enregistree_min"] = int(rec.sum())
     res["duree_port_min"] = int(valid.sum())
     res["duree_non_port_min"] = int((rec & m["non_port"].to_numpy()).sum())
+    # minutes enregistrées dans la période mais non classées (non porté ou téléphone posé)
+    res["temps_non_porte_total_min"] = int((rec & m["periode"].to_numpy() & ~valid).sum())
     if "telephone_pose" in m:
         res["duree_telephone_pose_min"] = int((rec & m["telephone_pose"].to_numpy()).sum())
     res["pct_port"] = _r(100 * valid.sum() / rec.sum()) if rec.sum() else math.nan
@@ -175,6 +177,7 @@ def summarize_day(m: pd.DataFrame, short: pd.DataFrame, cfg: dict, use_posture: 
         res["temps_debout_marche_min"] = int(((post == 0) & valid).sum())
         # debout sans bouger : cuisse verticale et intensité sédentaire (ENMO sous le seuil léger)
         res["temps_debout_immobile_min"] = int(((post == 0) & valid & (cls_min == SED)).sum())
+        res["temps_sed_assis_min"] = int(((post == 1) & valid & (cls_min == SED)).sum())
         trans = 0
         for i in range(1, len(post)):
             if valid[i] and valid[i - 1] and post[i - 1] == 1 and post[i] == 0:

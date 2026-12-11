@@ -137,7 +137,7 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
             touched = set(all_parts) | touched
         if not touched:
             log("Aucune nouvelle archive : la base est à jour.")
-            _export(con, out_dir, db_path, cfg, [], log)
+            _export(con, out_dir, db_path, cfg, [], log, depot=input_dir)
             return {"participants_mis_a_jour": []}
         log(f"{len(new_rows)} archive(s) nouvelle(s) ou modifiée(s) ; "
             f"{len(touched)} participant(s) à (re)calculer")
@@ -200,13 +200,13 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
         con.execute("INSERT OR REPLACE INTO infos VALUES ('version_outil', ?)", (__version__,))
         con.execute("INSERT OR REPLACE INTO infos VALUES ('derniere_mise_a_jour', ?)", (now,))
         con.commit()
-        _export(con, out_dir, db_path, cfg, results, log)
+        _export(con, out_dir, db_path, cfg, results, log, depot=input_dir)
         return {"participants_mis_a_jour": [r.participant for r in results]}
     finally:
         con.close()
 
 
-def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log) -> None:
+def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log, depot=None) -> None:
     """Excel complet de la base + rapports HTML des participants recalculés."""
     if not _table_exists(con, "jours"):
         return
@@ -234,6 +234,14 @@ def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log) -> None:
             log(f"Excel de la base : {xlsx}")
         except PermissionError:
             log(f"Excel non mis à jour : {xlsx.name} est ouvert dans un autre logiciel.")
+    try:
+        from .explorateur import find_participants_file, read_participants, write_explorer
+        info = read_participants(cfg["sorties"].get("fichier_participants") or find_participants_file(out_dir, depot))
+        write_explorer(days, hourly, out_dir / "explorateur.html", cfg, info)
+        log(f"Explorateur des données : {out_dir / 'explorateur.html'}"
+            + (" (avec le fichier des participants)" if info is not None else ""))
+    except Exception as e:  # noqa: BLE001 — l'explorateur ne doit jamais bloquer la mise à jour
+        log(f"Explorateur non créé : {e}")
     if cfg["sorties"]["rapport_html"]:
         from .rapport import write_index, write_participant_report
         rdir = out_dir / "rapports"

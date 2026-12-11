@@ -52,6 +52,7 @@ def default_settings() -> dict:
         "base": str(doc / "etude" / "acceleroap_etude.sqlite"),
         "resultats": str(doc / "resultats"),
         "config": "",
+        "participants": "",
     }
 
 
@@ -94,6 +95,8 @@ def run_job(s: dict, password: str | None = None, full: bool = False, log=print)
     from .config import load_config
 
     cfg = load_config(s.get("config") or None)
+    if s.get("participants"):
+        cfg["sorties"]["fichier_participants"] = s["participants"]
     if s["sortie"] == "base":
         if not s.get("base"):
             raise ValueError("Choisissez le fichier de la base de l'étude.")
@@ -130,7 +133,8 @@ def run_job(s: dict, password: str | None = None, full: bool = False, log=print)
         from .analyse import run_analysis
         run_analysis(depot, out_dir, cfg, log=log)
         excel = out_dir / "synthese.xlsx"
-    return {"rapports": out_dir / "rapports" / "index.html", "excel": excel, "dossier": out_dir}
+    return {"explorateur": out_dir / "explorateur.html", "rapports": out_dir / "rapports" / "index.html",
+            "excel": excel, "dossier": out_dir}
 
 
 def run_demo(log=print) -> dict:
@@ -179,7 +183,7 @@ class App:
         s = load_settings()
 
         root.title(TITRE)
-        root.minsize(720, 600)
+        root.minsize(740, 660)
         try:
             ttk.Style().theme_use("vista" if sys.platform.startswith("win") else "clam")
         except tk.TclError:
@@ -239,6 +243,10 @@ class App:
         self.e_res.grid(row=4, column=0, sticky="ew", **pad)
         self.b_res = ttk.Button(f2, text="Parcourir…", command=self._pick_results)
         self.b_res.grid(row=4, column=1, **pad)
+        ttk.Label(f2, text="Fichier des participants (facultatif : groupe, sexe… pour filtrer et comparer "
+                           "dans l'explorateur) :").grid(row=5, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Entry(f2, textvariable=self.v["participants"]).grid(row=6, column=0, sticky="ew", **pad)
+        ttk.Button(f2, text="Choisir…", command=self._pick_participants).grid(row=6, column=1, **pad)
 
         # 3. Paramètres
         f3 = ttk.LabelFrame(main, text=" 3. Paramètres d'analyse (facultatif : sinon réglages par défaut) ", padding=8)
@@ -273,15 +281,18 @@ class App:
         # Résultats
         fr = ttk.Frame(main)
         fr.grid(row=5, column=0, sticky="ew", pady=(6, 0))
-        self.b_rap = ttk.Button(fr, text="Ouvrir les rapports (graphiques)",
+        self.b_exp = ttk.Button(fr, text="Explorer les données",
+                                command=lambda: self._open("explorateur"), state="disabled")
+        self.b_exp.pack(side="left")
+        self.b_rap = ttk.Button(fr, text="Rapports par participant",
                                 command=lambda: self._open("rapports"), state="disabled")
-        self.b_rap.pack(side="left")
+        self.b_rap.pack(side="left", padx=8)
         self.b_xls = ttk.Button(fr, text="Ouvrir le tableau Excel",
                                 command=lambda: self._open("excel"), state="disabled")
-        self.b_xls.pack(side="left", padx=8)
+        self.b_xls.pack(side="left")
         self.b_dir = ttk.Button(fr, text="Ouvrir le dossier des résultats",
                                 command=lambda: self._open("dossier"), state="disabled")
-        self.b_dir.pack(side="left")
+        self.b_dir.pack(side="left", padx=8)
 
         self._refresh()
         self._log("Choisissez les données et l'emplacement des résultats, puis « Lancer l'analyse ». "
@@ -347,6 +358,14 @@ class App:
         if d:
             self.v["resultats"].set(d)
 
+    def _pick_participants(self):
+        from tkinter import filedialog
+        f = filedialog.askopenfilename(
+            title="Fichier des participants (1re colonne : identifiant ; puis groupe, sexe…)",
+            filetypes=[("Tableau", "*.csv *.xlsx *.xls"), ("Tous les fichiers", "*.*")])
+        if f:
+            self.v["participants"].set(f)
+
     def _pick_config(self):
         from tkinter import filedialog
         f = filedialog.askopenfilename(title="Fichier de paramètres",
@@ -386,7 +405,7 @@ class App:
         self.b_run.configure(state=st)
         self.b_demo.configure(state=st)
         if busy:
-            for b in (self.b_rap, self.b_xls, self.b_dir):
+            for b in (self.b_exp, self.b_rap, self.b_xls, self.b_dir):
                 b.configure(state="disabled")
             self.pb.start(12)
         else:
@@ -441,13 +460,17 @@ class App:
             messagebox.showerror(TITRE, err.splitlines()[0] if err else "Erreur")
             return
         self.outputs = out or {}
-        for key, b in (("rapports", self.b_rap), ("excel", self.b_xls), ("dossier", self.b_dir)):
+        for key, b in (("explorateur", self.b_exp), ("rapports", self.b_rap), ("excel", self.b_xls),
+                       ("dossier", self.b_dir)):
             b.configure(state="normal" if Path(self.outputs.get(key, "")).exists() else "disabled")
         self._log("Terminé. Résultats dans : " + str(self.outputs.get("dossier", "")))
-        if Path(self.outputs.get("rapports", "")).exists():
-            self._log("Les rapports s'ouvrent dans votre navigateur.")
+        first = next((k for k in ("explorateur", "rapports") if Path(self.outputs.get(k, "")).exists()), None)
+        if first:
+            self._log("L'explorateur des données s'ouvre dans votre navigateur (graphiques, moyennes, "
+                      "statistiques) ; les rapports par participant sont accessibles depuis sa page."
+                      if first == "explorateur" else "Les rapports s'ouvrent dans votre navigateur.")
             try:
-                open_path(self.outputs["rapports"])
+                open_path(self.outputs[first])
             except OSError:
                 pass
 
@@ -485,7 +508,7 @@ def main(argv=None) -> int:
         try:
             if argv[0] == "--test-auto":
                 out = run_demo(log=log)
-                ok = all(Path(out[k]).exists() for k in ("rapports", "excel"))
+                ok = all(Path(out[k]).exists() for k in ("explorateur", "rapports", "excel"))
                 log("TEST RÉUSSI" if ok else f"TEST ÉCHOUÉ : fichiers manquants {out}")
                 return 0 if ok else 1
             _start_window(close_after_ms=3000)
