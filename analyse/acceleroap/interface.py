@@ -22,7 +22,9 @@ import threading
 import traceback
 from pathlib import Path
 
-TITRE = "AccéléroAP – Analyse"
+from . import __version__
+
+TITRE = f"AccéléroAP – Analyse (version {__version__})"
 
 
 # --------------------------------------------------------------------------

@@ -100,6 +100,11 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
         if stored_hash and stored_hash[0] != phash and not full:
             log("Les paramètres d'analyse ont changé : toute la base est recalculée.")
             full = True
+        stored_version = con.execute("SELECT valeur FROM infos WHERE cle='version_outil'").fetchone()
+        if stored_version and stored_version[0] != __version__ and not full:
+            log(f"Nouvelle version de l'outil ({stored_version[0]} → {__version__}) : toute la base "
+                "est recalculée pour ajouter les nouvelles variables.")
+            full = True
 
         known = {r[0]: (r[1], r[2]) for r in con.execute("SELECT chemin, empreinte, participants FROM fichiers")}
         paths = find_exports(input_dir)
