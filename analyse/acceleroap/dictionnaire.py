@@ -26,7 +26,7 @@ def dictionary_frame(cfg: dict) -> pd.DataFrame:
         ("participant", "", "Identifiant saisi dans l'appli", ""),
         ("date", "AAAA-MM-JJ", "Jour (heure locale du fuseau enregistré par l'appli)", ""),
         ("duree_enregistree_min", "min", "Minutes avec données dans la période analysée", ""),
-        ("duree_sans_donnees_min", "min", "Minutes sans données exploitables entre la première et la dernière minute enregistrées (moins de la moitié des mesures attendues) : interruptions de l'enregistrement par le téléphone", ""),
+        ("duree_sans_donnees_min", "min", "Minutes sans données exploitables (moins de la moitié des mesures attendues) pendant les enregistrements lancés par le participant, y compris quand le téléphone a fermé l'appli avant sa reprise ; le temps entre un arrêt volontaire et un nouveau démarrage n'est pas compté", ""),
         ("duree_port_min", "min", "Minutes portées (données présentes, hors non-port, dans la période)", ""),
         ("duree_non_port_min", "min", "Minutes classées non portées : fenêtres de 60 min où, sur au moins 2 axes, étendue < 50 mg et écart-type < 13 mg (règle de GGIR)", "vanhees2013"),
         ("duree_telephone_pose_min", "min", "Dont minutes « téléphone posé » : écart-type proche du bruit du capteur pendant ≥ 10 min (règle propre au téléphone, à valider)", ""),

@@ -142,6 +142,9 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
             "nb_sessions": len({s.get("debut_ms") for s in day.sessions}) or math.nan,
             **_reliability(day.sessions, meta),
         }
+        gap = _gap_minutes_in_sessions(m, day.sessions)
+        if gap is not None:
+            row["duree_sans_donnees_min"] = gap
         res.days.append(row)
         res.minutes[date] = m
         hp = hourly_profile(m, cfg)
@@ -237,6 +240,30 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
         write_reports(results, out, cfg)
     log(f"Résultats écrits dans {out}")
     return {"jours": days_df, "participants": part_df, "horaire": hourly_df, "resultats": results}
+
+
+def _gap_minutes_in_sessions(m, sessions: list[dict]):
+    """Minutes sans données pendant les enregistrements lancés par le participant.
+
+    Une session arrêtée normalement va de son début à sa fin ; une session fermée par le
+    téléphone (fin absente) court jusqu'au début de la session suivante (reprise) ou jusqu'à
+    la dernière donnée. Le temps entre un arrêt volontaire et un nouveau démarrage n'est
+    donc pas compté comme perdu.
+    """
+    ss = sorted({s.get("debut_ms"): s for s in sessions if s.get("debut_ms")}.values(),
+                key=lambda s: s["debut_ms"])
+    if not ss or "t_ms" not in m:
+        return None
+    t = m["t_ms"].to_numpy()
+    rec = m["has_data"].to_numpy(bool)
+    per = m["periode"].to_numpy(bool)
+    last = int(t[rec].max()) + 60_000 if rec.any() else 0
+    inside = np.zeros(len(m), bool)
+    for i, s in enumerate(ss):
+        a = int(s["debut_ms"])
+        b = s.get("fin_ms") or (ss[i + 1]["debut_ms"] if i + 1 < len(ss) else last)
+        inside |= (t >= a) & (t + 60_000 <= int(b))
+    return int((inside & per & ~rec).sum())
 
 
 def _reliability(sessions: list[dict], meta: dict) -> dict:
