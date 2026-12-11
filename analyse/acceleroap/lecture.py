@@ -189,6 +189,31 @@ def read_export(path: str | Path) -> list[ExportData]:
         src.close()
 
 
+def peek_export(path: str | Path) -> list[tuple[str, list[str]]]:
+    """Lecture rapide d'un export (sans le signal) : [(participant, [dates])]."""
+    src = _Source(Path(path))
+    try:
+        out = []
+        for meta_name in [n for n in src.names() if PurePosixPath(n).name == "meta.json"]:
+            root = PurePosixPath(meta_name).parent
+            try:
+                meta = json.loads(src.read(meta_name).decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            dates = set()
+            for name in src.names():
+                try:
+                    rel = PurePosixPath(name).relative_to(root)
+                except ValueError:
+                    continue
+                if len(rel.parts) == 2 and DATE_RE.match(rel.parts[0]):
+                    dates.add(rel.parts[0])
+            out.append((str(meta.get("participant") or "inconnu"), sorted(dates)))
+        return out
+    finally:
+        src.close()
+
+
 def find_exports(folder: str | Path) -> list[Path]:
     """Repère les exports dans un dossier : fichiers .zip et dossiers contenant meta.json."""
     folder = Path(folder)

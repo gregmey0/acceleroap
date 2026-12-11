@@ -63,10 +63,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -92,6 +94,22 @@ class MainActivity : ComponentActivity() {
 
 // ----------------------------------------------------------------------------- utilitaires
 private val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val DDMM_HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM 'à' HH:mm", Locale.FRENCH)
+
+private fun dayHour(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DDMM_HHMM)
+
+/** Recompose régulièrement l'écran pour suivre l'état des envois. */
+@Composable
+private fun ticker(periodMs: Long): Int {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(periodMs) {
+        while (true) {
+            delay(periodMs)
+            tick++
+        }
+    }
+    return tick
+}
 private val DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 
 private fun hhmm(ms: Long): String =
@@ -191,6 +209,19 @@ fun TodayScreen(prefs: Prefs, storage: Storage) {
                     }
                 } else {
                     Text("Enregistrement arrêté", fontWeight = FontWeight.Medium)
+                    val tick = ticker(5000)
+                    val sent = remember(tick) { prefs.sentAt(today) }
+                    val pending = remember(tick) { today in prefs.pendingDays }
+                    if (prefs.dropUrl.isNotBlank()) {
+                        Text(
+                            when {
+                                sent != null -> "Journée envoyée au laboratoire le ${dayHour(sent)} ✓"
+                                pending -> "Envoi de la journée en attente (réseau)…"
+                                else -> "Journée pas encore envoyée au laboratoire"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     Text("Lancez l'enregistrement en arrivant au travail ; il s'arrête tout seul après " +
                         "${prefs.maxHours} h.", style = MaterialTheme.typography.bodySmall)
                     Button(
@@ -353,16 +384,44 @@ fun ExportScreen(prefs: Prefs, storage: Storage) {
             "déposée sur un espace de stockage ou copiée sur un ordinateur.",
             style = MaterialTheme.typography.bodySmall)
         if (days.isEmpty()) Text("Aucune donnée enregistrée.")
+        val tick = ticker(2000)
+        val pending = remember(tick) { prefs.pendingDays }
+        val uploadError = remember(tick) { prefs.lastUploadError }
+        LaunchedEffect(tick) { exported = prefs.exportedDays }
         days.forEach { d ->
+            val sent = remember(tick, d) { prefs.sentAt(d) }
+            val status = when {
+                sent != null -> " · envoyé le ${dayHour(sent)}"
+                d in pending -> " · en attente d'envoi"
+                d in exported -> " · exporté"
+                else -> ""
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = d in selected,
                     onCheckedChange = { c -> selected = if (c) selected + d else selected - d },
                 )
-                Text(formatDate(d) + " · " + mb(sizes[d]) + if (d in exported) " · déjà exporté" else "")
+                Text(formatDate(d) + " · " + mb(sizes[d]) + status)
             }
         }
+        val dropOk = Uploader.parseShare(prefs.dropUrl) != null
         Button(
+            enabled = selected.isNotEmpty() && dropOk,
+            onClick = {
+                UploadQueue.enqueue(ctx, selected)
+                message = "Envoi programmé : il partira dès que le réseau le permet."
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Envoyer au laboratoire") }
+        if (!dropOk) {
+            Text("Envoi au laboratoire : renseignez le lien de dépôt dans Réglages.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (uploadError.isNotBlank()) {
+            Text("Dernier problème d'envoi : $uploadError", color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        OutlinedButton(
             enabled = selected.isNotEmpty() && !busy,
             onClick = {
                 busy = true
@@ -392,7 +451,7 @@ fun ExportScreen(prefs: Prefs, storage: Storage) {
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Exporter la sélection") }
+        ) { Text("Partager une archive (courriel, Drive, ordinateur…)") }
         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         OutlinedButton(
@@ -441,6 +500,13 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
         mutableStateOf("%02d:%02d".format(prefs.reminderHour, prefs.reminderMinute))
     }
     var weekdays by remember { mutableStateOf(prefs.reminderWeekdaysOnly) }
+    var dropUrl by remember { mutableStateOf(prefs.dropUrl) }
+    var dropPassword by remember { mutableStateOf(prefs.dropPassword) }
+    var autoUpload by remember { mutableStateOf(prefs.autoUpload) }
+    var wifiOnly by remember { mutableStateOf(prefs.wifiOnly) }
+    var testing by remember { mutableStateOf(false) }
+    var testMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -521,6 +587,54 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
             Text("Seulement du lundi au vendredi", Modifier.weight(1f))
             Switch(checked = weekdays, onCheckedChange = { weekdays = it; prefs.reminderWeekdaysOnly = it })
         }
+        HorizontalDivider()
+        Text("Envoi au laboratoire", fontWeight = FontWeight.Medium)
+        OutlinedTextField(
+            value = dropUrl,
+            onValueChange = { dropUrl = it; prefs.dropUrl = it },
+            label = { Text("Lien de dépôt Nextcloud (https://…/s/…)") },
+            singleLine = true,
+            isError = dropUrl.isNotBlank() && Uploader.parseShare(dropUrl) == null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = dropPassword,
+            onValueChange = { dropPassword = it; prefs.dropPassword = it },
+            label = { Text("Mot de passe du lien (si besoin)") },
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Envoyer chaque journée automatiquement à la fin de l'enregistrement", Modifier.weight(1f))
+            Switch(checked = autoUpload, onCheckedChange = { autoUpload = it; prefs.autoUpload = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Seulement en Wi-Fi", Modifier.weight(1f))
+            Switch(checked = wifiOnly, onCheckedChange = { wifiOnly = it; prefs.wifiOnly = it })
+        }
+        OutlinedButton(
+            enabled = !testing && dropUrl.isNotBlank(),
+            onClick = {
+                testing = true
+                testMessage = "Test en cours…"
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { Uploader.test(ctx, prefs) }
+                    testMessage = when (r) {
+                        is UploadOutcome.Ok -> "Connexion réussie : un petit fichier de test a été déposé."
+                        is UploadOutcome.Fatal -> "Échec : ${r.message}"
+                        is UploadOutcome.Transient -> "Échec : ${r.message}"
+                    }
+                    testing = false
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Tester l'envoi") }
+        if (testMessage.isNotBlank()) Text(testMessage, style = MaterialTheme.typography.bodySmall)
+        Text("Chaque journée est envoyée sous la forme d'une archive dans le dossier de dépôt du " +
+            "laboratoire. Le participant ne voit pas le contenu de ce dossier.",
+            style = MaterialTheme.typography.bodySmall)
         HorizontalDivider()
         OutlinedButton(
             onClick = {

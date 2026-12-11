@@ -115,3 +115,30 @@ def test_realtime_port_matches_tool(sim):
     r = resample(t, xyz, 30, 1.0)
     steps = detect_steps(r.t_ms, r.xyz_g, r.seg, 30, cfg)
     assert np.allclose(np.sort(steps_ref), np.sort(steps))
+
+
+def test_study_database_no_duplicates(tmp_path):
+    """Base cumulée : renvoi d'une journée et nouvel arrivant, sans doublon."""
+    import shutil
+    import sqlite3
+    from acceleroap.base import update_database
+    depot, db = tmp_path / "depot", tmp_path / "etude" / "etude.sqlite"
+    simulate(depot, n_participants=1, n_days=1, seed=4, par_jour=True)
+    cfg = load_config()
+    cfg["sorties"]["rapport_html"] = False
+    quiet = lambda *a: None  # noqa: E731
+    r1 = update_database(depot, db, cfg, log=quiet)
+    assert r1["participants_mis_a_jour"] == ["P01"]
+    assert update_database(depot, db, cfg, log=quiet)["participants_mis_a_jour"] == []
+    z = next(depot.glob("*.zip"))
+    shutil.copy(z, depot / (z.stem + " (2).zip"))  # renvoi renommé par Nextcloud
+    simulate(depot, n_participants=1, n_days=1, seed=8, par_jour=True, premier_participant=2)
+    r3 = update_database(depot, db, cfg, log=quiet)
+    assert sorted(r3["participants_mis_a_jour"]) == ["P01", "P02"]
+    con = sqlite3.connect(db)
+    n, n_unique = con.execute("SELECT COUNT(*), COUNT(DISTINCT participant || date) FROM jours").fetchone()
+    assert n == n_unique == 2
+    dup = con.execute("SELECT COUNT(*) - COUNT(DISTINCT participant || t_ms) FROM minutes").fetchone()[0]
+    assert dup == 0
+    con.close()
+    assert db.with_suffix(".xlsx").exists()

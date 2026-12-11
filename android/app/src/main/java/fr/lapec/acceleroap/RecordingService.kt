@@ -217,9 +217,15 @@ class RecordingService : Service(), SensorEventListener {
         val finish = Runnable {
             aggregator?.flush()
             writer?.close()
+            val end = System.currentTimeMillis()
             storage.writeSession(sessionStart,
-                Storage.sessionJson(sessionStart, System.currentTimeMillis(), accSensor,
+                Storage.sessionJson(sessionStart, end, accSensor,
                     wakeLock != null, writer?.files ?: emptyList(), clockOffset), zone)
+            // envoi automatique de la (des) journée(s) au laboratoire
+            try {
+                UploadQueue.afterRecording(applicationContext, sessionStart, end)
+            } catch (_: Exception) {
+            }
             mainHandler.post {
                 try { wakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
                 wakeLock = null

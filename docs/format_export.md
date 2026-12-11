@@ -5,8 +5,13 @@ d'analyse ne dépend que de lui.
 
 ## Archive
 
+Envoi automatique vers le dépôt Nextcloud : une archive par jour,
+`AcceleroAP_<participant>_<date>_<AAAAMMJJ-HHMMSS de l'envoi>.zip`.
+Partage manuel : `AcceleroAP_<participant>_<premier-jour>_<dernier-jour>.zip`.
+Le contenu est le même dans les deux cas :
+
 ```
-AcceleroAP_<participant>_<premier-jour>_<dernier-jour>.zip
+AcceleroAP_<participant>_<...>.zip
 └── AcceleroAP_<participant>/
     ├── meta.json
     └── AAAA-MM-JJ/                  un dossier par jour (heure locale)

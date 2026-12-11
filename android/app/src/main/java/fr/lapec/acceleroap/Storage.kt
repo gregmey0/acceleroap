@@ -93,48 +93,43 @@ class Storage(private val context: Context) {
     fun export(prefs: Prefs, days: List<String>, sensor: Sensor?): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val pid = prefs.participant.ifBlank { "sans_identifiant" }
-            .replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val pid = Uploader.safeId(prefs.participant)
         val sorted = days.sorted()
         val name = "AcceleroAP_${pid}_${sorted.firstOrNull() ?: ""}_${sorted.lastOrNull() ?: ""}.zip"
         val out = File(dir, name)
-        val rootName = "AcceleroAP_$pid"
+        buildZip(prefs, sorted, sensor, out)
+        return out
+    }
+
+    /** Écrit dans `out` l'archive des jours demandés (meta.json + dossiers des jours). */
+    fun buildZip(prefs: Prefs, days: List<String>, sensor: Sensor?, out: File) {
+        val rootName = "AcceleroAP_${Uploader.safeId(prefs.participant)}"
         ZipOutputStream(FileOutputStream(out)).use { zip ->
             zip.putNextEntry(ZipEntry("$rootName/meta.json"))
             zip.write(metaJson(prefs, sensor).toString(2).toByteArray(Charsets.UTF_8))
             zip.closeEntry()
-            for (d in sorted) {
+            for (d in days.sorted()) {
                 val files = File(root, d).listFiles() ?: continue
                 for (f in files.sortedBy { it.name }) {
                     if (!f.isFile) continue
                     val entry = ZipEntry("$rootName/$d/${f.name}")
+                    // fichier .gz en cours d'écriture : on fige sa taille au moment de la lecture
+                    val bytes = f.readBytes()
                     if (f.name.endsWith(".gz")) {
-                        // déjà compressé : on stocke tel quel (plus rapide)
+                        // déjà compressé : stocké tel quel (plus rapide)
+                        val crc = java.util.zip.CRC32()
+                        crc.update(bytes)
                         entry.method = ZipEntry.STORED
-                        entry.size = f.length()
-                        entry.compressedSize = f.length()
-                        entry.crc = crc32(f)
+                        entry.size = bytes.size.toLong()
+                        entry.compressedSize = bytes.size.toLong()
+                        entry.crc = crc.value
                     }
                     zip.putNextEntry(entry)
-                    f.inputStream().use { it.copyTo(zip) }
+                    zip.write(bytes)
                     zip.closeEntry()
                 }
             }
         }
-        return out
-    }
-
-    private fun crc32(f: File): Long {
-        val crc = java.util.zip.CRC32()
-        f.inputStream().use { input ->
-            val buf = ByteArray(65536)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                crc.update(buf, 0, n)
-            }
-        }
-        return crc.value
     }
 
     companion object {

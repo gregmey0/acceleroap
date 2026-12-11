@@ -1,5 +1,6 @@
 """Ligne de commande AccéléroAP.
 
+    python -m acceleroap base <dossier_depot> [-b etude.sqlite] [-c config.toml] [--tout]
     python -m acceleroap analyser <exports> [-s resultats] [-c config.toml]
     python -m acceleroap config mon_etude.toml
     python -m acceleroap simuler donnees_test [--participants 2] [--jours 3]
@@ -20,6 +21,13 @@ def main(argv=None) -> int:
     a.add_argument("-s", "--sortie", default="resultats_acceleroap", help="dossier de sortie")
     a.add_argument("-c", "--config", default=None, help="fichier de paramètres .toml")
 
+    b = sub.add_parser("base", help="mettre à jour la base d'étude à partir du dossier de dépôt")
+    b.add_argument("depot", help="dossier de dépôt synchronisé (Nextcloud) contenant les archives")
+    b.add_argument("-b", "--base", default="acceleroap_etude.sqlite",
+                   help="fichier de la base (créé s'il n'existe pas)")
+    b.add_argument("-c", "--config", default=None, help="fichier de paramètres .toml")
+    b.add_argument("--tout", action="store_true", help="tout recalculer")
+
     c = sub.add_parser("config", help="écrire un fichier de paramètres modifiable")
     c.add_argument("fichier", nargs="?", default="parametres_acceleroap.toml")
 
@@ -39,9 +47,13 @@ def main(argv=None) -> int:
         out = simulate(args.dossier, args.participants, args.jours, args.graine)
         print(f"Exports simulés écrits dans {out}")
         return 0
-    from .analyse import run_analysis
     from .config import load_config
     cfg = load_config(args.config)
+    if args.cmd == "base":
+        from .base import update_database
+        update_database(args.depot, args.base, cfg, full=args.tout)
+        return 0
+    from .analyse import run_analysis
     run_analysis(args.exports, args.sortie, cfg)
     return 0
 

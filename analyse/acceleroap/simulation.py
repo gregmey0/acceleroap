@@ -152,24 +152,35 @@ def write_export(dest_zip: Path, participant: str, days: list[tuple], placement=
     dest_zip.write_bytes(buf.getvalue())
 
 
-def simulate(out_dir: str | Path, n_participants: int = 2, n_days: int = 3, seed: int = 1):
+def simulate(out_dir: str | Path, n_participants: int = 2, n_days: int = 3, seed: int = 1,
+             par_jour: bool = False, premier_participant: int = 1, premier_jour: int = 0):
+    """`par_jour=True` : une archive par participant et par jour, nommée comme
+    les envois automatiques de l'appli vers le dépôt Nextcloud."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed)
     tz = ZoneInfo(TZ)
     truth_rows = []
     base = dt.date(2026, 12, 7)  # un lundi
-    for p in range(n_participants):
+    for p in range(premier_participant - 1, premier_participant - 1 + n_participants):
         pid = f"P{p + 1:02d}"
         days = []
-        for d in range(n_days):
+        for d in range(premier_jour, premier_jour + n_days):
             start = dt.datetime.combine(base + dt.timedelta(days=d),
                                         dt.time(8, int(rng.integers(0, 40))), tzinfo=tz)
             res = simulate_day(rng, start)
             days.append(res)
             for row in res[2]:
                 truth_rows.append({"participant": pid, "date": start.date().isoformat(), **row})
-        write_export(out / f"AcceleroAP_{pid}_export.zip", pid, days)
+        if par_jour:
+            for day in days:
+                date = dt.datetime.fromtimestamp(day[0][0] / 1000, tz).date().isoformat()
+                stamp = dt.datetime.fromtimestamp(day[0][-1] / 1000, tz).strftime("%Y%m%d-%H%M%S")
+                write_export(out / f"AcceleroAP_{pid}_{date}_{stamp}.zip", pid, [day])
+        else:
+            write_export(out / f"AcceleroAP_{pid}_export.zip", pid, days)
     import pandas as pd
-    pd.DataFrame(truth_rows).to_csv(out / "verite_terrain.csv", index=False)
+    truth = out / "verite_terrain.csv"
+    old = pd.read_csv(truth) if truth.exists() else pd.DataFrame()
+    pd.concat([old, pd.DataFrame(truth_rows)]).to_csv(truth, index=False)
     return out

@@ -25,8 +25,8 @@ Un test automatique le vérifie (`analyse/tests`).
 |---|---|
 | Aujourd'hui | bouton Démarrer/Arrêter ; pas (avec objectif), minutes actives, temps immobile, plus longue immobilité, pauses actives, pas par heure |
 | Historique | les jours enregistrés |
-| Export | choix des jours, création d'une archive .zip envoyée par courriel, Drive, etc. ; effacement des jours exportés |
-| Réglages | identifiant, emplacement du téléphone, objectif, arrêt automatique, **mode étude** (masque les résultats), rappel quotidien, optimisation de batterie |
+| Export | état de chaque jour (envoyé, en attente), **Envoyer au laboratoire**, partage d'une archive .zip (courriel, Drive…), effacement des jours envoyés |
+| Réglages | identifiant, emplacement du téléphone, objectif, arrêt automatique, **mode étude** (masque les résultats), rappel quotidien, **lien de dépôt du laboratoire** et test d'envoi, optimisation de batterie |
 
 Pendant l'enregistrement, un service au premier plan (type « santé ») lit l'accéléromètre
 à 50 Hz, même écran éteint, et affiche une notification permanente. Il écrit le signal brut,
@@ -57,6 +57,22 @@ cette source).
 Les données restent sur le téléphone, dans `Android/data/fr.lapec.acceleroap/files/donnees`
 (accessible en USB). Elles ne sont envoyées nulle part sans action du participant.
 
+### Centralisation des données (dépôt Nextcloud)
+
+1. Dans votre Nextcloud, créez un dossier (par exemple `AcceleroAP_depot`) et un lien de partage
+   en mode **« Dépôt de fichiers » / « File drop »**. Les participants pourront déposer des
+   fichiers sans voir le contenu du dossier. Un mot de passe et une date d'expiration sont
+   conseillés.
+2. Dans l'appli (Réglages > Envoi au laboratoire), collez ce lien et le mot de passe, puis
+   touchez **Tester l'envoi** : un petit fichier `test_connexion_….txt` doit apparaître dans le
+   dossier.
+3. À la fin de chaque enregistrement, l'appli envoie la journée
+   (`AcceleroAP_<participant>_<date>_<heure>.zip`). Sans réseau, elle réessaie seule. Le
+   participant voit « Journée envoyée au laboratoire ✓ ». Le bouton **Envoyer au laboratoire**
+   de l'onglet Export permet aussi de renvoyer des jours choisis.
+4. Synchronisez ce dossier sur votre ordinateur avec le client Nextcloud, puis mettez la base à
+   jour (voir 2.).
+
 ---
 
 ## 2. L'outil d'analyse
@@ -79,7 +95,25 @@ python -m acceleroap analyser donnees_test -s resultats_test
 
 Ouvrez ensuite `resultats_test/rapports/index.html`.
 
-### Analyse d'une étude
+### Base d'étude centralisée (recommandé)
+
+```bash
+python -m acceleroap base "chemin/vers/Nextcloud/AcceleroAP_depot" --base "D:/Etude/acceleroap_etude.sqlite"
+```
+
+* Seuls les participants qui ont de **nouvelles archives** sont recalculés (quelques secondes
+  par jour de données). Relancez la commande quand vous voulez, par exemple chaque matin.
+* **Pas de doublons** : une ligne par participant et par jour. Si une journée est renvoyée, ou
+  si Nextcloud a renommé un renvoi en « … (2).zip », la journée est recalculée et remplacée.
+* Si vous modifiez le fichier de paramètres, toute la base est recalculée avec les nouveaux
+  paramètres. `--tout` force un recalcul complet.
+* À côté de la base sont produits `acceleroap_etude.xlsx` (feuilles jours, participants,
+  profil horaire, qualité, archives reçues, dictionnaire) et le dossier `rapports/`.
+* La base SQLite (tables `jours`, `minutes`, `profil_horaire`, `qualite`, `fichiers`) s'ouvre
+  dans R, Python, DB Browser for SQLite, ou s'importe dans Excel. Placez-la **hors** du dossier
+  de dépôt, dans un dossier auquel vous seul avez accès.
+
+### Analyse ponctuelle d'un dossier d'exports
 
 1. Placez toutes les archives reçues (.zip) dans un dossier, par exemple `exports/`.
    Plusieurs archives d'un même participant sont fusionnées.
@@ -150,6 +184,11 @@ python -m pytest tests -q
   durée enregistrée chaque jour dans l'analyse.
 * **Counts ActiGraph.** Ils dépendent du paquet `agcounts`, qui fonctionne avec Python ≤ 3.12
   à ce jour. Cette partie n'a pas pu être testée.
+
+* **Sécurité du dépôt.** Les archives sont envoyées en HTTPS vers votre Nextcloud et ne
+  contiennent que l'identifiant du participant (pas de nom). Le mot de passe du lien de dépôt
+  est conservé en clair dans les réglages de l'appli : utilisez un mot de passe propre à
+  l'étude, et faites valider le circuit par votre DPO.
 
 ## 4. Suite prévue
 

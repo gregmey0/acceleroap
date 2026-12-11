@@ -167,18 +167,39 @@ def _participant_html(r, cfg: dict) -> str:
     return "\n".join(out)
 
 
-def write_reports(results, out_dir: Path, cfg: dict) -> None:
-    rdir = Path(out_dir) / "rapports"
+def _report_name(participant: str) -> str:
+    return "rapport_" + "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in participant) + ".html"
+
+
+def write_participant_report(r, rdir: Path, cfg: dict) -> Path:
+    rdir = Path(rdir)
+    rdir.mkdir(parents=True, exist_ok=True)
+    path = rdir / _report_name(r.participant)
+    path.write_text(_participant_html(r, cfg), encoding="utf-8")
+    return path
+
+
+def write_index(rdir: Path, rows) -> None:
+    """rows : itérable de (participant, nb_jours, nb_jours_valides)."""
+    rdir = Path(rdir)
     rdir.mkdir(parents=True, exist_ok=True)
     links = []
-    for r in results:
-        fname = f"rapport_{''.join(ch if ch.isalnum() or ch in '-_' else '_' for ch in r.participant)}.html"
-        (rdir / fname).write_text(_participant_html(r, cfg), encoding="utf-8")
-        nvalid = sum(1 for d in r.days if d.get("jour_valide"))
-        links.append(f"<tr><td><a href='{fname}'>{html.escape(r.participant)}</a></td>"
-                     f"<td>{len(r.days)}</td><td>{nvalid}</td></tr>")
+    for pid, n, nv in rows:
+        fname = _report_name(str(pid))
+        cell = (f"<a href='{fname}'>{html.escape(str(pid))}</a>" if (rdir / fname).exists()
+                else html.escape(str(pid)))
+        links.append(f"<tr><td>{cell}</td><td>{int(n)}</td><td>{int(nv)}</td></tr>")
     index = (f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><title>AccéléroAP – "
              f"rapports</title><style>{CSS}</style></head><body><h1>Rapports AccéléroAP</h1>"
              "<table><tr><th>Participant</th><th>Jours</th><th>Jours valides</th></tr>"
              + "".join(links) + "</table></body></html>")
     (rdir / "index.html").write_text(index, encoding="utf-8")
+
+
+def write_reports(results, out_dir: Path, cfg: dict) -> None:
+    rdir = Path(out_dir) / "rapports"
+    rows = []
+    for r in results:
+        write_participant_report(r, rdir, cfg)
+        rows.append((r.participant, len(r.days), sum(1 for d in r.days if d.get("jour_valide"))))
+    write_index(rdir, rows)
