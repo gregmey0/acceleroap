@@ -57,8 +57,8 @@ Un test automatique le vérifie (`analyse/tests`).
 |---|---|
 | Aujourd'hui | bouton Démarrer/Arrêter ; pas (avec objectif), minutes actives, temps immobile, plus longue immobilité, pauses actives, pas par heure |
 | Historique | les jours enregistrés |
-| Fiabilité | contrôles automatiques (optimisation de batterie, économie d'énergie…), réglages propres à la marque du téléphone avec raccourcis, **test de fiabilité** de 10 ou 30 min |
 | Export | état de chaque jour (envoyé, en attente), **Envoyer au laboratoire**, partage d'une archive .zip (courriel, Drive…), effacement des jours envoyés |
+| Fiabilité | contrôles automatiques (optimisation de batterie, économie d'énergie…), réglages propres à la marque du téléphone avec raccourcis, **test de fiabilité** de 10 ou 30 min |
 | Réglages | identifiant, emplacement du téléphone, objectif, arrêt automatique, **mode étude** (masque les résultats), rappel quotidien, **lien de dépôt du laboratoire** et test d'envoi, optimisation de batterie |
 
 Pendant l'enregistrement, un service au premier plan (type « santé ») lit l'accéléromètre
