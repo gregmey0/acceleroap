@@ -155,9 +155,9 @@ class Prefs(context: Context) {
         get() = p.getInt("lt_restarts", 0)
         set(v) { p.edit().putInt("lt_restarts", v).apply() }
 
-    /** Test réussi : au moins 95 % du temps couvert et aucune interruption de plus de 2 min. */
+    /** Test réussi : au moins 10 min, 95 % du temps couvert et aucune interruption de plus de 2 min. */
     val lastTestPassed: Boolean
-        get() = lastTestEndMs > 0 && lastTestCoverage >= 0.95f && lastTestMaxGapS <= 120
+        get() = lastTestEndMs > 0 && lastTestMinutes >= 10 && lastTestCoverage >= 0.95f && lastTestMaxGapS <= 120
 
     fun lastTestJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("fin_ms", lastTestEndMs)

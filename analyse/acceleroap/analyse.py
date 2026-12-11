@@ -140,6 +140,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
             "frequence_brute_hz": round(r.fs_raw_median, 1),
             "nb_interruptions_signal": r.n_gaps,
             "nb_sessions": len({s.get("debut_ms") for s in day.sessions}) or math.nan,
+            **_reliability(day.sessions, meta),
         }
         res.days.append(row)
         res.minutes[date] = m
@@ -236,6 +237,26 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
         write_reports(results, out, cfg)
     log(f"Résultats écrits dans {out}")
     return {"jours": days_df, "participants": part_df, "horaire": hourly_df, "resultats": results}
+
+
+def _reliability(sessions: list[dict], meta: dict) -> dict:
+    """Réglages du téléphone et relances notés par l'appli (version 1.2 et suivantes)."""
+    uniq = {s.get("debut_ms"): s for s in sessions}.values()
+    etats = [s["etat_telephone"] for s in uniq if isinstance(s.get("etat_telephone"), dict)]
+    etat = etats[0] if etats else (meta.get("etat_telephone") or {})
+    out: dict = {}
+    if "optimisation_batterie_retiree" in etat:
+        out["optimisation_batterie_retiree"] = bool(etat["optimisation_batterie_retiree"])
+    if "reglages_marque_total" in etat:
+        out["reglages_marque_coches"] = f"{len(etat.get('reglages_marque_coches', []))}/{etat['reglages_marque_total']}"
+    test = etat.get("dernier_test") or {}
+    if test:
+        out["dernier_test_reussi"] = bool(test.get("reussi"))
+        out["dernier_test_couverture_pct"] = round(100 * float(test.get("couverture", 0)), 1)
+    if any("relances_capteur" in s for s in uniq):
+        out["relances_capteur"] = int(sum(int(s.get("relances_capteur", 0)) for s in uniq))
+        out["reprises_apres_fermeture"] = int(sum(bool(s.get("reprise_apres_fermeture")) for s in uniq))
+    return out
 
 
 def _safe(name: str) -> str:

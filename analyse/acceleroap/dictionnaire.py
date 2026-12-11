@@ -68,6 +68,11 @@ def dictionary_frame(cfg: dict) -> pd.DataFrame:
         ("counts_vm3_moyen_cpm", "counts/min", "Counts ActiGraph (paquet agcounts), norme des 3 axes", "sasaki2011"),
         ("sasaki_modere_min / vigoureux", "min", "VM3 ≥ 2690 / ≥ 6167 counts/min", "sasaki2011"),
         ("troiano_sedentaire / modere / vigoureux_min", "min", "Composante verticale (projection sur la gravité) < 100 ; ≥ 2020 ; ≥ 5999 counts/min", "troiano2008"),
+        ("optimisation_batterie_retiree", "booléen", "Appli dispensée de l'optimisation de batterie au début de l'enregistrement (appli 1.2 et suivantes)", ""),
+        ("reglages_marque_coches", "n/N", "Réglages propres à la marque cochés dans l'onglet Fiabilité", ""),
+        ("dernier_test_reussi / dernier_test_couverture_pct", "booléen, %", "Résultat du dernier test de fiabilité fait sur ce téléphone (≥ 10 min, ≥ 95 % du temps couvert, aucune interruption > 2 min)", ""),
+        ("relances_capteur", "n", "Relances automatiques du capteur (plus aucune mesure depuis 1 min) pendant la journée", ""),
+        ("reprises_apres_fermeture", "n", "Enregistrements repris après une fermeture de l'appli par le téléphone", ""),
         ("frequence_brute_hz", "Hz", "Fréquence médiane du capteur du téléphone avant rééchantillonnage à 30 Hz", ""),
         ("nb_interruptions_signal", "n", "Trous de plus de 1 s dans le signal", ""),
     ]

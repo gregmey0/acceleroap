@@ -172,6 +172,21 @@ def _participant_html(r, cfg: dict) -> str:
                f"Emplacement déclaré : {html.escape(str(meta.get('emplacement_telephone', 'non renseigné')))} · "
                f"Seuils ENMO : {html.escape(cfg['intensite']['jeu_enmo'])} · "
                f"Période : {html.escape(cfg['periode']['mode'])}</p>")
+    etat = meta.get("etat_telephone") or {}
+    if etat:
+        test = etat.get("dernier_test") or {}
+        bits = [f"optimisation de batterie retirée : {'oui' if etat.get('optimisation_batterie_retiree') else 'non'}"]
+        if "reglages_marque_total" in etat:
+            bits.append(f"réglages de la marque cochés : {len(etat.get('reglages_marque_coches', []))}"
+                        f"/{etat['reglages_marque_total']}")
+        if test:
+            bits.append(f"dernier test de fiabilité : {'réussi' if test.get('reussi') else 'échoué'} "
+                        f"({100 * float(test.get('couverture', 0)):.0f} % du temps couvert sur "
+                        f"{test.get('duree_min', '?')} min)")
+        else:
+            bits.append("aucun test de fiabilité")
+        cls_ = "muted" if etat.get("optimisation_batterie_retiree") and test.get("reussi") else "warn"
+        out.append(f"<p class='{cls_}'>Réglages du téléphone : {html.escape(' · '.join(bits))}</p>")
     cal = r.calibration
     if cal is not None:
         txt = (f"appliquée (erreur {cal.error_before_mg:.1f} → {cal.error_after_mg:.1f} mg, "

@@ -30,7 +30,9 @@ Un test automatique le vérifie (`analyse/tests`).
 
 **Pour chaque participant (5 minutes)**
 4. Installer l'APK, puis dans Réglages : identifiant, emplacement du téléphone, lien de
-   dépôt + mot de passe, **Tester l'envoi**, et retrait de l'optimisation de batterie.
+   dépôt + mot de passe, **Tester l'envoi**. Dans l'onglet **Fiabilité** : contrôles,
+   réglages de la marque, puis **test de 30 min** à réussir avant la première journée
+   (voir le guide d'installation par marque).
 
 **Chaque jour de mesure (participant)**
 5. *Démarrer l'enregistrement* en arrivant ; arrêt automatique (ou bouton *Arrêter*).
@@ -55,6 +57,7 @@ Un test automatique le vérifie (`analyse/tests`).
 |---|---|
 | Aujourd'hui | bouton Démarrer/Arrêter ; pas (avec objectif), minutes actives, temps immobile, plus longue immobilité, pauses actives, pas par heure |
 | Historique | les jours enregistrés |
+| Fiabilité | contrôles automatiques (optimisation de batterie, économie d'énergie…), réglages propres à la marque du téléphone avec raccourcis, **test de fiabilité** de 10 ou 30 min |
 | Export | état de chaque jour (envoyé, en attente), **Envoyer au laboratoire**, partage d'une archive .zip (courriel, Drive…), effacement des jours envoyés |
 | Réglages | identifiant, emplacement du téléphone, objectif, arrêt automatique, **mode étude** (masque les résultats), rappel quotidien, **lien de dépôt du laboratoire** et test d'envoi, optimisation de batterie |
 
@@ -250,9 +253,11 @@ python -m pytest tests -q
   pas d'un téléphone en poche. La détection des pas et la règle « téléphone posé » ont été
   réglées sur des données simulées. Une validation est nécessaire avant l'étude : voir
   `docs/protocole_validation.md`.
-* **Fabricants et batterie.** Certaines marques arrêtent les applis en arrière-plan malgré le
-  service au premier plan. D'où le réglage d'optimisation de batterie, et le contrôle de la
-  durée enregistrée chaque jour dans l'analyse.
+* **Fabricants et batterie.** La plupart des marques mettent en pause ou ferment les applis en
+  arrière-plan malgré le service au premier plan (un Honor non réglé a perdu 58 % d'une
+  journée). D'où l'onglet Fiabilité (réglages + test), l'alarme de contrôle qui relance le
+  capteur ou l'enregistrement, et, dans l'analyse, les minutes sans données et les réglages
+  du téléphone notés dans chaque archive.
 * **Counts ActiGraph.** Ils dépendent du paquet `agcounts`, qui fonctionne avec Python ≤ 3.12
   à ce jour. Cette partie n'a pas pu être testée.
 

@@ -49,5 +49,10 @@ Généré à partir des paramètres par défaut (les seuils cités changent si v
 | `counts_vm3_moyen_cpm` | counts/min | Counts ActiGraph (paquet agcounts), norme des 3 axes | Sasaki et al. 2011, J Sci Med Sport, doi:10.1016/j.jsams.2011.04.003 |
 | `sasaki_modere_min / vigoureux` | min | VM3 ≥ 2690 / ≥ 6167 counts/min | Sasaki et al. 2011, J Sci Med Sport, doi:10.1016/j.jsams.2011.04.003 |
 | `troiano_sedentaire / modere / vigoureux_min` | min | Composante verticale (projection sur la gravité) < 100 ; ≥ 2020 ; ≥ 5999 counts/min | Troiano et al. 2008, Med Sci Sports Exerc, doi:10.1249/mss.0b013e31815a51b3 |
+| `optimisation_batterie_retiree` | booléen | Appli dispensée de l'optimisation de batterie au début de l'enregistrement (appli 1.2 et suivantes) |  |
+| `reglages_marque_coches` | n/N | Réglages propres à la marque cochés dans l'onglet Fiabilité |  |
+| `dernier_test_reussi / dernier_test_couverture_pct` | booléen, % | Résultat du dernier test de fiabilité fait sur ce téléphone (≥ 10 min, ≥ 95 % du temps couvert, aucune interruption > 2 min) |  |
+| `relances_capteur` | n | Relances automatiques du capteur (plus aucune mesure depuis 1 min) pendant la journée |  |
+| `reprises_apres_fermeture` | n | Enregistrements repris après une fermeture de l'appli par le téléphone |  |
 | `frequence_brute_hz` | Hz | Fréquence médiane du capteur du téléphone avant rééchantillonnage à 30 Hz |  |
 | `nb_interruptions_signal` | n | Trous de plus de 1 s dans le signal |  |

@@ -83,3 +83,17 @@ téléphone) à chaque événement. L'outil en déduit les pas par minute.
 
 Début, fin (vide si l'appli a été arrêtée brutalement), capteur utilisé, utilisation
 d'un verrou de réveil, décalage d'horloge, liste des fichiers bruts.
+
+Depuis la version 1.2 de l'appli, le fichier de session est réécrit toutes les 5 minutes
+(il reste exploitable si le téléphone ferme l'appli) et contient aussi :
+
+| Champ | Contenu |
+|---|---|
+| `reprise_apres_fermeture` | `true` si l'enregistrement a été relancé après une fermeture par le système |
+| `etat_telephone` | au début de l'enregistrement : `optimisation_batterie_retiree`, `economie_energie_active`, `restriction_arriere_plan`, `categorie_veille`, `notifications_autorisees`, `podometre_autorise`, `famille_marque`, `reglages_marque_coches` / `reglages_marque_total`, `dernier_test` |
+| `fiabilite` | `couverture` (part du temps avec des mesures), `interruptions_sup_1min`, `interruption_max_s`, `temps_sans_mesure_s` |
+| `relances_capteur` | relances automatiques du capteur (aucune mesure depuis 1 min) |
+| `alarmes_controle` | alarmes de contrôle reçues (toutes les ~5 min) |
+| `mise_a_jour_ms` | heure de la dernière écriture du fichier |
+
+`meta.json` contient aussi `etat_telephone`, au moment de l'export.
