@@ -71,6 +71,14 @@ def summarize_day(m: pd.DataFrame, short: pd.DataFrame, cfg: dict, use_posture: 
         res["fin"] = (t_rec.iloc[-1] + pd.Timedelta(minutes=1)).strftime("%H:%M")
     else:
         res["debut"] = res["fin"] = ""
+    # minutes de la période, entre la première et la dernière minute enregistrées, sans
+    # données exploitables (le téléphone a cessé d'envoyer des mesures)
+    if rec.any():
+        i0, i1 = np.flatnonzero(rec)[[0, -1]]
+        per = m["periode"].to_numpy()[i0:i1 + 1]
+        res["duree_sans_donnees_min"] = int(per.sum() - rec[i0:i1 + 1].sum())
+    else:
+        res["duree_sans_donnees_min"] = 0
     res["jour_valide"] = bool(valid.sum() >= c["jour_valide"]["port_min_h"] * 60)
 
     # ---------------------------------------------------------------- volume

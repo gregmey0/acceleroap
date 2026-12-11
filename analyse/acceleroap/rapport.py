@@ -17,10 +17,16 @@ import pandas as pd  # noqa: E402
 
 COLORS = {-1: "#d9d9d9", "pose": "#9e9e9e", 0: "#8fa8c8", 1: "#f2c14e", 2: "#f08a4b", 3: "#c0392b"}
 LABELS = {0: "sédentaire", 1: "léger", 2: "modéré", 3: "vigoureux", -1: "non porté", "pose": "téléphone posé"}
+EXPLICATION = (
+    "Seules les minutes <b>portées</b> sont classées : sédentaire + léger + modéré + vigoureux = temps porté. "
+    "<b>Non porté</b> : le téléphone était immobile (règle de non-port) ; <b>téléphone posé</b> : posé sur un "
+    "meuble. <b>Blanc</b> : aucune donnée reçue (moins de la moitié des mesures attendues dans la minute) ; "
+    "sur la courbe d'ENMO, ces minutes incomplètes apparaissent en gris clair et ne sont pas comptées.")
 
 KEY_VARS = [
     ("date", "Date"), ("jour_semaine", "Jour"), ("debut", "Début"), ("fin", "Fin"),
-    ("duree_port_min", "Port (min)"), ("jour_valide", "Valide"), ("pas_total", "Pas"),
+    ("duree_enregistree_min", "Enregistré (min)"), ("duree_sans_donnees_min", "Sans données (min)"),
+    ("duree_non_port_min", "Non porté (min)"), ("duree_port_min", "Porté (min)"), ("jour_valide", "Valide"), ("pas_total", "Pas"),
     ("pas_compteur_telephone", "Pas (podomètre tél.)"), ("enmo_moyen_mg", "ENMO (mg)"),
     ("temps_sedentaire_min", "Sédentaire (min)"), ("temps_leger_min", "Léger (min)"),
     ("temps_mvpa_min", "MVPA (min)"), ("mvpa_en_bouts_min", "MVPA en bouts (min)"),
@@ -150,6 +156,14 @@ def _participant_html(r, cfg: dict) -> str:
         for _, row in days.iterrows():
             out.append("<tr>" + "".join(f"<td>{_fmt(row[k])}</td>" for k, _ in cols) + "</tr>")
         out.append("</table>")
+        for _, row in days.iterrows():
+            gap, rec_ = row.get("duree_sans_donnees_min", 0) or 0, row.get("duree_enregistree_min", 0) or 0
+            if gap >= 30 or (rec_ and gap > 0.1 * (gap + rec_)):
+                out.append(f"<p class='warn'>{html.escape(str(row['date']))} : enregistrement incomplet, "
+                           f"{int(gap)} min sans données entre {html.escape(str(row['debut']))} et "
+                           f"{html.escape(str(row['fin']))}. Le téléphone a cessé d'envoyer des mesures "
+                           "(mise en veille, économie de batterie). Les temps par intensité ne portent que "
+                           "sur les minutes enregistrées et portées.</p>")
         out.append("<p class='muted'>Toutes les variables sont dans synthese_jours.csv et "
                    "synthese.xlsx (feuille « dictionnaire » pour les définitions).</p>")
     hp = pd.concat(r.hourly) if r.hourly else pd.DataFrame()
@@ -158,7 +172,8 @@ def _participant_html(r, cfg: dict) -> str:
         out.append(f"<h2>Profil horaire des pas</h2><img src='{img}' alt='Pas par heure'>")
     out.append("<h2>Journées</h2><div class='legend'>" + "".join(
         f"<span style='background:{COLORS[k]}'>{LABELS[k]}</span>" for k in (0, 1, 2, 3, -1, "pose"))
-        + "</div>")
+        + "<span style='background:#fff;border:1px solid #bbb'>aucune donnée</span></div>"
+        + f"<p class='muted'>{EXPLICATION}</p>")
     for date, m in r.minutes.items():
         img = _day_figure(m, date)
         if img:
