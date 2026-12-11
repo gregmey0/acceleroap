@@ -1,6 +1,7 @@
 """Ligne de commande AccéléroAP.
 
     python -m acceleroap base <dossier_depot> [-b etude.sqlite] [-c config.toml] [--tout]
+    python -m acceleroap base --nextcloud <adresse_webdav> --utilisateur <id> [-b etude.sqlite]
     python -m acceleroap analyser <exports> [-s resultats] [-c config.toml]
     python -m acceleroap config mon_etude.toml
     python -m acceleroap simuler donnees_test [--participants 2] [--jours 3]
@@ -22,7 +23,12 @@ def main(argv=None) -> int:
     a.add_argument("-c", "--config", default=None, help="fichier de paramètres .toml")
 
     b = sub.add_parser("base", help="mettre à jour la base d'étude à partir du dossier de dépôt")
-    b.add_argument("depot", help="dossier de dépôt synchronisé (Nextcloud) contenant les archives")
+    b.add_argument("depot", nargs="?", default=None,
+                   help="dossier contenant les archives (dossier Nextcloud synchronisé) ; "
+                        "avec --nextcloud : dossier de la copie locale")
+    b.add_argument("--nextcloud", default=None,
+                   help="adresse WebDAV du dossier de dépôt : récupère directement les archives")
+    b.add_argument("--utilisateur", default=None, help="identifiant Nextcloud")
     b.add_argument("-b", "--base", default="acceleroap_etude.sqlite",
                    help="fichier de la base (créé s'il n'existe pas)")
     b.add_argument("-c", "--config", default=None, help="fichier de paramètres .toml")
@@ -50,8 +56,23 @@ def main(argv=None) -> int:
     from .config import load_config
     cfg = load_config(args.config)
     if args.cmd == "base":
+        from pathlib import Path
         from .base import update_database
-        update_database(args.depot, args.base, cfg, full=args.tout)
+        nc = cfg.get("nextcloud", {})
+        url = args.nextcloud or nc.get("webdav", "")
+        depot = args.depot or nc.get("copie_locale", "")
+        if url:
+            from .nextcloud import NextcloudError, get_password, sync_folder
+            user = args.utilisateur or nc.get("utilisateur", "") or input("Identifiant Nextcloud : ").strip()
+            depot = depot or str(Path(args.base).resolve().parent / "archives_recues")
+            try:
+                sync_folder(url, user, get_password(user), depot)
+            except NextcloudError as e:
+                print(f"Récupération impossible : {e}")
+                return 1
+        if not depot:
+            ap.error("indiquez le dossier des archives, ou --nextcloud (ou [nextcloud] dans la configuration)")
+        update_database(depot, args.base, cfg, full=args.tout)
         return 0
     from .analyse import run_analysis
     run_analysis(args.exports, args.sortie, cfg)

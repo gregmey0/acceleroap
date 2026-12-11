@@ -142,3 +142,30 @@ def test_study_database_no_duplicates(tmp_path):
     assert dup == 0
     con.close()
     assert db.with_suffix(".xlsx").exists()
+
+
+def test_direct_nextcloud_retrieval(tmp_path, monkeypatch):
+    """Récupération directe sur un serveur WebDAV factice puis mise à jour de la base."""
+    import sqlite3
+    from mock_webdav import serve
+    from acceleroap.__main__ import main
+    remote = tmp_path / "nextcloud_depot"
+    simulate(remote, n_participants=1, n_days=1, seed=6, par_jour=True)
+    (remote / "test_connexion_P01.txt").write_text("test")
+    (remote / "verite_terrain.csv").unlink()
+    srv, url = serve(remote)
+    try:
+        db = tmp_path / "etude" / "etude.sqlite"
+        monkeypatch.setenv("ACCELEROAP_MDP", "secret")
+        assert main(["base", "--nextcloud", url, "--utilisateur", "greg", "-b", str(db)]) == 0
+        local = tmp_path / "etude" / "archives_recues"
+        assert len(list(local.glob("*.zip"))) == 1 and not list(local.glob("*.txt"))
+        con = sqlite3.connect(db)
+        assert con.execute("SELECT COUNT(*) FROM jours").fetchone()[0] == 1
+        con.close()
+        # deuxième passage : rien à télécharger
+        assert main(["base", "--nextcloud", url, "--utilisateur", "greg", "-b", str(db)]) == 0
+        monkeypatch.setenv("ACCELEROAP_MDP", "mauvais")
+        assert main(["base", "--nextcloud", url, "--utilisateur", "greg", "-b", str(db)]) == 1
+    finally:
+        srv.shutdown()

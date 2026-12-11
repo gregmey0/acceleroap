@@ -46,7 +46,9 @@ def _fingerprint(path: Path) -> str:
 
 
 def _params_hash(cfg: dict) -> str:
-    return hashlib.sha1(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    """Empreinte des seuls paramètres qui changent les résultats."""
+    useful = {k: v for k, v in cfg.items() if k not in ("sorties", "nextcloud")}
+    return hashlib.sha1(json.dumps(useful, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
 def _table_exists(con, table) -> bool:

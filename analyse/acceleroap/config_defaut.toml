@@ -114,6 +114,18 @@ sasaki_modere = 2690
 sasaki_vigoureux = 6167
 sasaki_tres_vigoureux = 9643
 
+[nextcloud]
+# Récupération directe des archives (commande « base » sans dossier synchronisé).
+# webdav : adresse WebDAV du dossier de dépôt, visible dans Nextcloud :
+#   Fichiers > Paramètres des fichiers (en bas à gauche) > WebDAV, + nom du dossier, ex.
+#   "https://cloud.univ-avignon.fr/remote.php/dav/files/VOTRE_IDENTIFIANT/AcceleroAP_depot"
+# Le mot de passe n'est jamais écrit ici : il est demandé au lancement (ou lu dans la
+# variable d'environnement ACCELEROAP_MDP). Utilisez un « mot de passe d'application »
+# (Nextcloud > Paramètres personnels > Sécurité).
+webdav = ""
+utilisateur = ""
+copie_locale = ""          # dossier de la copie locale (défaut : archives_recues/ à côté de la base)
+
 [sorties]
 rapport_html = true
 excel = true

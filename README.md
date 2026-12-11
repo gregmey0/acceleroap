@@ -15,6 +15,34 @@ L'appli et l'outil utilisent **les mêmes algorithmes** (rééchantillonnage à 
 des pas, ENMO, MAD) : les chiffres vus par le participant correspondent à ceux de l'analyse.
 Un test automatique le vérifie (`analyse/tests`).
 
+## En bref : les étapes d'une étude
+
+**Une fois, côté laboratoire**
+1. Sur cloud.univ-avignon.fr : créer un dossier `AcceleroAP_depot` et un lien de partage en
+   mode « Dépôt de fichiers » (avec mot de passe et date d'expiration).
+2. Créer un « mot de passe d'application » Nextcloud (Paramètres personnels > Sécurité) pour
+   l'outil d'analyse, et noter l'adresse WebDAV du dossier (Fichiers > Paramètres des
+   fichiers > WebDAV, + `/AcceleroAP_depot`).
+3. Installer Python et l'outil (`pip install -r analyse/requirements.txt`), puis écrire un
+   fichier de paramètres (`python -m acceleroap config mon_etude.toml`) avec la section
+   `[nextcloud]` remplie.
+
+**Pour chaque participant (5 minutes)**
+4. Installer l'APK, puis dans Réglages : identifiant, emplacement du téléphone, lien de
+   dépôt + mot de passe, **Tester l'envoi**, et retrait de l'optimisation de batterie.
+
+**Chaque jour de mesure (participant)**
+5. *Démarrer l'enregistrement* en arrivant ; arrêt automatique (ou bouton *Arrêter*).
+6. La journée part seule au laboratoire ; l'appli affiche « Journée envoyée au laboratoire ✓ ».
+
+**Quand vous voulez (chercheur)**
+7. Une commande récupère les nouvelles archives sur Nextcloud et met la base à jour :
+   ```bash
+   python -m acceleroap base -b etude/acceleroap_etude.sqlite -c mon_etude.toml
+   ```
+   Résultat : `acceleroap_etude.sqlite`, `acceleroap_etude.xlsx`, `rapports/` et une copie
+   locale des archives dans `archives_recues/`.
+
 ---
 
 ## 1. L'appli Android
@@ -70,8 +98,8 @@ Les données restent sur le téléphone, dans `Android/data/fr.lapec.acceleroap/
    (`AcceleroAP_<participant>_<date>_<heure>.zip`). Sans réseau, elle réessaie seule. Le
    participant voit « Journée envoyée au laboratoire ✓ ». Le bouton **Envoyer au laboratoire**
    de l'onglet Export permet aussi de renvoyer des jours choisis.
-4. Synchronisez ce dossier sur votre ordinateur avec le client Nextcloud, puis mettez la base à
-   jour (voir 2.).
+4. Mettez la base à jour depuis votre ordinateur : l'outil va chercher lui-même les nouvelles
+   archives sur Nextcloud (voir 2.).
 
 ---
 
@@ -96,6 +124,26 @@ python -m acceleroap analyser donnees_test -s resultats_test
 Ouvrez ensuite `resultats_test/rapports/index.html`.
 
 ### Base d'étude centralisée (recommandé)
+
+**Récupération directe sur Nextcloud** (rien à synchroniser) :
+
+```bash
+python -m acceleroap base --nextcloud "https://cloud.univ-avignon.fr/remote.php/dav/files/IDENTIFIANT/AcceleroAP_depot" --utilisateur IDENTIFIANT --base "D:/Etude/acceleroap_etude.sqlite"
+```
+
+ou, plus court, avec la section `[nextcloud]` remplie dans le fichier de paramètres :
+
+```bash
+python -m acceleroap base -b "D:/Etude/acceleroap_etude.sqlite" -c mon_etude.toml
+```
+
+Le mot de passe d'application est demandé à chaque lancement. Il n'est écrit nulle part,
+sauf si vous le placez vous-même dans la variable d'environnement `ACCELEROAP_MDP` (utile
+pour une mise à jour automatique planifiée chaque nuit avec le Planificateur de tâches de
+Windows ou cron). Les archives sont copiées dans `archives_recues/` à côté de la base : elles
+existent donc en double, sur Nextcloud et sur votre ordinateur.
+
+**Avec un dossier déjà synchronisé** par le client Nextcloud :
 
 ```bash
 python -m acceleroap base "chemin/vers/Nextcloud/AcceleroAP_depot" --base "D:/Etude/acceleroap_etude.sqlite"
