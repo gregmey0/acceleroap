@@ -29,5 +29,14 @@ const unbalanced=agreement(parse('participant;periode;telephone;reference;unite\
 assert.equal(unbalanced.bias,0)
 assert.equal(unbalanced.rmse,2)
 assert.ok(Math.abs(unbalanced.hi-1.96*Math.sqrt(8))<1e-8)
-console.log('Accord OK')
+$('kind').value='class'
+$('kind').onchange()
+$('vdemo').onclick()
+assert.equal(results.length,5)
+const c=confusion(parse(csv(sample()),true))
+assert.equal(c.acc,1900/24)
+assert.equal(c.n,12)
+assert.equal(c.stats[0][1],6)
+assert.equal(c.matrix[0][0],4)
+console.log('Accord et classification OK')
 }
