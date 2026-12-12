@@ -8,6 +8,11 @@ partir de cette copie. Les archives restent aussi sur Nextcloud (double copie).
 Adresse WebDAV du dossier : dans Nextcloud, Fichiers > Paramètres des fichiers
 (en bas à gauche) > WebDAV, puis ajoutez le nom du dossier, par exemple
 https://cloud.univ-avignon.fr/remote.php/dav/files/<identifiant>/AcceleroAP_depot
+
+Plusieurs investigateurs : partagez le dossier de dépôt (partage interne, lecture
+seule suffit) ; chacun utilise SA propre adresse WebDAV (elle contient son
+identifiant), le chemin du dossier tel qu'il apparaît dans SES fichiers, et son
+propre mot de passe d'application. L'outil ne fait que lire le dépôt.
 """
 from __future__ import annotations
 
@@ -42,6 +47,14 @@ def get_password(user: str) -> str:
     return getpass.getpass(f"Mot de passe d'application Nextcloud pour {user} : ")
 
 
+def normalize_url(url: str) -> str:
+    """Adresse WebDAV utilisable telle quelle, même si le chemin contient des espaces ou des
+    accents (« Partagés avec moi/… ») ; une adresse déjà encodée (%20) reste identique."""
+    p = urllib.parse.urlsplit(url.strip())
+    path = urllib.parse.quote(urllib.parse.unquote(p.path), safe="/")
+    return urllib.parse.urlunsplit((p.scheme, p.netloc, path, p.query, ""))
+
+
 def _request(url: str, user: str, password: str, method: str = "GET", data: bytes | None = None,
              headers: dict | None = None, timeout: int = 60):
     token = base64.b64encode(f"{user}:{password}".encode()).decode()
@@ -51,10 +64,15 @@ def _request(url: str, user: str, password: str, method: str = "GET", data: byte
     try:
         return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
+        if e.code == 403:
+            raise NextcloudError("accès refusé à ce dossier : le dossier de dépôt a-t-il été partagé avec ce compte ?") from e
         if e.code == 401:
             raise NextcloudError("identifiant ou mot de passe d'application refusé par Nextcloud") from e
         if e.code == 404:
-            raise NextcloudError(f"dossier introuvable : {url}") from e
+            raise NextcloudError(
+                f"dossier introuvable : {urllib.parse.unquote(url)} — utilisez l'adresse WebDAV affichée "
+                "dans VOS paramètres de fichiers Nextcloud (elle contient votre identifiant), suivie du "
+                "chemin du dossier tel qu'il apparaît dans vos fichiers") from e
         raise NextcloudError(f"erreur {e.code} du serveur Nextcloud") from e
     except urllib.error.URLError as e:
         raise NextcloudError(f"serveur injoignable ({e.reason})") from e
@@ -62,7 +80,7 @@ def _request(url: str, user: str, password: str, method: str = "GET", data: byte
 
 def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
     """Liste les archives .zip du dossier (premier niveau)."""
-    url = webdav_url.rstrip("/") + "/"
+    url = normalize_url(webdav_url).rstrip("/") + "/"
     with _request(url, user, password, "PROPFIND", PROPFIND_BODY.encode(),
                   {"Depth": "1", "Content-Type": "application/xml; charset=utf-8"}) as r:
         root = ET.fromstring(r.read())
@@ -92,7 +110,7 @@ def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     files = list_zips(webdav_url, user, password)
     n_new = 0
-    base = webdav_url.rstrip("/") + "/"
+    base = normalize_url(webdav_url).rstrip("/") + "/"
     for f in files:
         dest = local / f["nom"]
         if dest.exists() and state.get(f["nom"]) == f["etag"] and dest.stat().st_size == f["taille"]:

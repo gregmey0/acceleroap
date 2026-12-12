@@ -227,6 +227,28 @@ python -m acceleroap base "chemin/vers/Nextcloud/AcceleroAP_depot" --base "D:/Et
   dans R, Python, DB Browser for SQLite, ou s'importe dans Excel. Placez-la **hors** du dossier
   de dépôt, dans un dossier auquel vous seul avez accès.
 
+### Plusieurs investigateurs
+
+1. Le propriétaire du dossier de dépôt le **partage** avec le compte Nextcloud de l'autre
+   investigateur (partage interne, pas le lien de dépôt public). **Lecture seule** suffit :
+   l'outil ne fait que lire et télécharger les archives.
+2. Chaque investigateur crée **son** mot de passe d'application (Paramètres personnels >
+   Sécurité) et prend **son** adresse WebDAV (Fichiers > Paramètres des fichiers > WebDAV) :
+   elle contient son propre identifiant. Il y ajoute le chemin du dossier tel qu'il apparaît
+   dans **ses** fichiers (par exemple `…/dav/files/SON_ID/AcceleroAP_depot`, ou
+   `…/Partagés avec moi/AcceleroAP_depot` selon le serveur ; espaces et accents acceptés).
+3. Chacun tient sa base sur son ordinateur, dans un dossier auquel lui seul a accès. Avec le
+   même fichier de paramètres et la même version de l'outil, les résultats sont identiques.
+   Ne faites pas écrire deux personnes dans une même base SQLite synchronisée par Nextcloud
+   (copies en conflit, base abîmée). Pour partager les résultats, l'un met à jour la base et
+   dépose l'Excel, les rapports et l'explorateur dans un dossier partagé entre vous seuls.
+4. La fiche des participants (`participants.csv`) : une seule personne la modifie ; l'autre
+   en reçoit une copie (dossier partagé restreint), indiquée dans le champ *Participants*.
+
+Chaque compte qui a accès au dépôt voit toutes les archives (données de santé) : listez les
+investigateurs ayant accès dans le protocole et le registre du DPO, et retirez le partage en
+fin d'étude.
+
 ### Analyse ponctuelle d'un dossier d'exports
 
 1. Placez toutes les archives reçues (.zip) dans un dossier, par exemple `exports/`.

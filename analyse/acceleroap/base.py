@@ -101,7 +101,8 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
             log("Les paramètres d'analyse ont changé : toute la base est recalculée.")
             full = True
         stored_version = con.execute("SELECT valeur FROM infos WHERE cle='version_outil'").fetchone()
-        if stored_version and stored_version[0] != __version__ and not full:
+        # recalcul complet si la version mineure change (nouvelles variables), pas pour un correctif
+        if stored_version and stored_version[0].split(".")[:2] != __version__.split(".")[:2] and not full:
             log(f"Nouvelle version de l'outil ({stored_version[0]} → {__version__}) : toute la base "
                 "est recalculée pour ajouter les nouvelles variables.")
             full = True

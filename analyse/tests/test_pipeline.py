@@ -169,3 +169,24 @@ def test_direct_nextcloud_retrieval(tmp_path, monkeypatch):
         assert main(["base", "--nextcloud", url, "--utilisateur", "greg", "-b", str(db)]) == 1
     finally:
         srv.shutdown()
+
+
+def test_deuxieme_investigateur_dossier_partage(tmp_path, monkeypatch):
+    """Un 2e investigateur lit le dépôt partagé avec son compte : chemin avec espaces et accents."""
+    from mock_webdav import serve
+    from acceleroap.__main__ import main
+    from acceleroap.nextcloud import normalize_url
+    assert normalize_url("https://c.fr/dav/files/x/Partagés avec moi/D/") == "https://c.fr/dav/files/x/Partag%C3%A9s%20avec%20moi/D/"
+    assert normalize_url("https://c.fr/dav/files/x/A%20B") == "https://c.fr/dav/files/x/A%20B"
+    remote = tmp_path / "depot"
+    simulate(remote, n_participants=1, n_days=1, seed=8, par_jour=True)
+    (remote / "verite_terrain.csv").unlink()
+    srv, url = serve(remote, user="inv2", password="mdp2",
+                     prefix="/remote.php/dav/files/inv2/Partagés avec moi/AcceleroAP_depot")
+    try:
+        monkeypatch.setenv("ACCELEROAP_MDP", "mdp2")
+        db = tmp_path / "inv2" / "etude.sqlite"
+        assert main(["base", "--nextcloud", url, "--utilisateur", "inv2", "-b", str(db)]) == 0
+        assert len(list((tmp_path / "inv2" / "archives_recues").glob("*.zip"))) == 1
+    finally:
+        srv.shutdown()

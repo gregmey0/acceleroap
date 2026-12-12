@@ -25,14 +25,15 @@ def serve(folder: Path, user="greg", password="secret", prefix="/remote.php/dav/
             if not self._auth():
                 return
             self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            if self.path.rstrip("/") != prefix:
+            if urllib.parse.unquote(self.path).rstrip("/") != prefix:
                 self.send_response(404); self.end_headers(); return
-            items = [f'<d:response><d:href>{prefix}/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>']
+            qp = urllib.parse.quote(prefix)
+            items = [f'<d:response><d:href>{qp}/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>']
             for p in sorted(folder.iterdir()):
                 st = p.stat()
                 etag = hashlib.md5(f"{p.name}{st.st_size}{st.st_mtime}".encode()).hexdigest()
                 items.append(
-                    f'<d:response><d:href>{prefix}/{urllib.parse.quote(p.name)}</d:href><d:propstat><d:prop>'
+                    f'<d:response><d:href>{qp}/{urllib.parse.quote(p.name)}</d:href><d:propstat><d:prop>'
                     f'<d:getetag>"{etag}"</d:getetag><d:getcontentlength>{st.st_size}</d:getcontentlength>'
                     f'<d:getlastmodified>{email.utils.formatdate(st.st_mtime, usegmt=True)}</d:getlastmodified>'
                     f'<d:resourcetype/></d:prop></d:propstat></d:response>')
@@ -44,7 +45,7 @@ def serve(folder: Path, user="greg", password="secret", prefix="/remote.php/dav/
         def do_GET(self):
             if not self._auth():
                 return
-            name = urllib.parse.unquote(self.path[len(prefix) + 1:])
+            name = urllib.parse.unquote(self.path)[len(prefix) + 1:]
             p = folder / name
             if not p.is_file():
                 self.send_response(404); self.end_headers(); return
