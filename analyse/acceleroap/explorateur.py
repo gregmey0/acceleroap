@@ -316,6 +316,25 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
             .replace("/*__STATS__*/", (STATIC / "stats.js").read_text(encoding="utf-8"))
             .replace("/*__APP__*/", (STATIC / "explorateur.js").read_text(encoding="utf-8"))
             .replace("/*__DATA__*/null", payload))
+    # Interface autonome, limitée aux mesures utiles (aucune fiche personnelle).
+    import html as html_lib
+    keys = ("participant", "date", "duree_port_min", "duree_enregistree_min",
+            "temps_sedentaire_min", "temps_sed_assis_min", "temps_mvpa_min",
+            "pas_total", "enmo_moyen_mg", "plus_longue_periode_sed_min",
+            "nb_interruptions_sedentarite")
+    study = [{k: row[k] for k in keys if k in row} for row in data["jours"]]
+    encoded = json.dumps(study, ensure_ascii=False).replace("<", "\\u003c")
+    module = (STATIC / "recherche.html").read_text(encoding="utf-8")
+    module = module.replace("/*__STUDY__*/null", encoded)
+    controls = (
+        '<button class="btn" onclick="document.getElementById(\'research\').showModal()">'
+        'Qualité et validation</button>'
+        '<dialog id="research" style="border:0;border-radius:12px;width:94vw;height:92vh;padding:8px">'
+        '<form method="dialog"><button class="btn">Retour à l’explorateur</button></form>'
+        '<iframe title="Qualité et validation" style="border:0;width:100%;height:calc(100% - 44px)" '
+        'srcdoc="' + html_lib.escape(module, quote=True) + '"></iframe></dialog>'
+    )
+    html = html.replace("</header>", controls + "</header>", 1)
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(html, encoding="utf-8")
     return out_html
