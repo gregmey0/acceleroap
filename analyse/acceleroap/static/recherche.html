@@ -6,10 +6,10 @@
 <main><div class="row"><button id="qtab" class="btn">Qualité du port</button><button id="vtab">Validation terrain</button><button hidden id="restore">Recharger l’étude</button></div>
 <section id="validation" hidden>
 <h1>Accord avec une référence</h1>
-<p>Importez des mesures déjà synchronisées sur les mêmes périodes. Une seule variable et une seule unité par fichier. Les résultats décrivent les moyennes individuelles sur les périodes fournies.</p>
-<div class="panel"><div class="row"><button id="vopen" class="btn">Importer les paires</button><input id="vfile" style="display:none" type=file accept=".csv,.txt"><button id="vexample">Modèle CSV</button><button id="vdemo">Démo</button><button id="vexport">Exporter les résultats</button></div><p><code>participant ; periode ; telephone ; reference ; unite</code></p><b id="vsource"></b><p id="verror" role="alert" style="color:#aa3115"></p></div>
+<p>Importez des mesures déjà synchronisées sur les mêmes périodes. Une seule variable et une seule unité par fichier. Utilisez un code participant et un identifiant unique pour chaque période chez cette personne.</p>
+<div class="panel"><label>Type de comparaison<select id="kind"><option value="num">Mesures numériques · pas, minutes, ENMO…</option><option value="class">Classes · assis, debout, marche, non-port…</option></select></label><p id="method"></p><div class="row"><button id="vopen" class="btn">Importer les paires</button><input id="vfile" style="display:none" type=file accept=".csv,.txt"><button id="vexample">Modèle CSV</button><button id="vdemo">Démo</button><button id="vexport">Exporter les résultats</button></div><p><code>participant ; periode ; telephone ; reference ; unite</code></p><b id="vsource"></b><p id="verror" role="alert" style="color:#aa3115"></p></div>
 <div id="vresults"></div>
-<details class="panel"><summary>Interprétation et méthode</summary>
+<details class="panel" id="quant"><summary>Interprétation et méthode</summary>
 <p>Chaque couple participant–période doit être unique. Les deux valeurs sont obligatoires et exprimées dans la même unité. Téléphone moins référence donne l’erreur signée. Chaque personne pèse autant, quel que soit le nombre de périodes. Les résultats concernent les moyennes par personne, pas une journée isolée.</p>
 <p>Les limites d’accord descriptives correspondent au biais ± 1,96 écart-type des écarts individuels. Elles supposent des écarts approximativement normaux, sans tendance ni forte variation de dispersion. L’ICC(A,1) mesure l’accord absolu entre les deux méthodes sur ces moyennes. Une valeur négative reste affichée. Un tiret indique un calcul indéfini.</p>
 <p>Ce module ne synchronise pas les appareils et ne décide pas de la validité d’une méthode. Définissez la tolérance pertinente avant de comparer. Les petits échantillons donnent des limites instables. Le graphique ne fournit aucun intervalle de confiance.</p></details>
@@ -128,7 +128,34 @@ function plot(a){
  return svg+'<text x="805" y="65" fill="#087a76">Biais</text><text x="805" y="95" fill="#bc6327">Limites</text><text x="420" y="356" text-anchor="middle">Moyenne des deux méthodes</text></svg>'
 }
 let results
+function confusion(rows){
+ const seen=new Set(),labels=new Set(),ids=new Set(),unit=rows[0]?.unite
+ for(const r of rows){
+   const key=JSON.stringify([r.participant,r.periode])
+   if(!unit||unit!==r.unite||!r.participant||!r.periode||!r.telephone||!r.reference)throw Error('Paires incomplètes ou durées d’époque différentes.')
+   if(seen.has(key))throw Error('Doublon participant–période.')
+   seen.add(key);ids.add(r.participant);labels.add(r.telephone);labels.add(r.reference)
+ }
+ if(labels.size>30)throw Error('Plus de 30 classes. Vérifier le type de comparaison.')
+ const names=[...labels].sort(),k=names.length
+ const matrix=names.map(()=>Array(k).fill(0))
+ for(const r of rows)matrix[names.indexOf(r.reference)][names.indexOf(r.telephone)]++
+ const sum=a=>a.reduce((s,v)=>s+v,0)
+ const stats=names.map((label,i)=>{
+   const tp=matrix[i][i],actual=sum(matrix[i]),pred=sum(matrix.map(row=>row[i]))
+   return [label,actual,pred,actual?100*tp/actual:null,pred?100*tp/pred:null,actual+pred?200*tp/(actual+pred):null]
+ })
+ return {names,matrix,stats,n:ids.size,acc:100*sum(matrix.map((r,i)=>r[i]))/rows.length,unit}
+}
+function classify(rows,name){
+ const c=confusion(rows),title=['Référence ↓ / Téléphone →',...c.names]
+ $('verror').textContent=''
+ $('vsource').textContent=name+' · '+c.n+' personnes · '+rows.length+' périodes · '+c.unit
+ $('vresults').innerHTML='<div class="panel scroll"><h2>Matrice de confusion · '+fmt(c.acc)+' % d’accord global</h2>'+table(title.map(esc),c.matrix.map((r,i)=>[esc(c.names[i]),...r]))+'</div><div class="panel scroll"><h2>Résultats par classe</h2>'+table(['Classe','Observé','Prédit','Rappel (%)','Précision (%)','F1 (%)'],c.stats.map(([label,...r])=>[esc(label),...r.map(fmt)]))+'<p>Le rappel indique la part des périodes de référence retrouvées. La précision indique la part des prédictions correctes parmi les prédictions de la classe. F1 combine les deux. Les périodes sont regroupées, donc une personne enregistrée plus longtemps pèse davantage.</p></div>'
+ results=[['source','unite','accord_pct','classe','observe','predit','rappel_pct','precision_pct','f1_pct',...c.names.map(n=>'predit_'+n)],...c.stats.map((r,i)=>[name,c.unit,c.acc,...r,...c.matrix[i]])]
+}
 function validateCsv(s,name){
+ if($('kind').value==='class')return classify(parse(s,true),name)
  const rows=parse(s,true),a=agreement(rows)
  $('verror').textContent=''
  $('vsource').textContent=name+' · '+a.n+' personnes · '+rows.length+' paires · '+a.unit
@@ -139,8 +166,17 @@ function validateCsv(s,name){
  results=[[...h,'unite','biais','limite_inf','limite_sup','icc_a1','mae','rmse','source'],...lines.map(r=>[...r,a.unit,a.bias,a.lo,a.hi,a.icc,a.mae,a.rmse,name])]
 }
 const example=[['participant','periode','telephone','reference','unite'],...Array.from({length:24},(_,i)=>['APA'+(101+Math.floor(i/2)),i%2?'J2':'J1',3200+i*140+(i*157%630)-350,3200+i*140,'pas'])]
-$('vexample').onclick=()=>download(example,'paires')
-$('vdemo').onclick=()=>validateCsv(csv(example),'DÉMONSTRATION · données simulées')
+const classes=['Assis','Debout','Marche','Non-port']
+function sample(){return $('kind').value==='class'?[example[0],...example.slice(1).map(([id,t],i)=>[id,t,classes[(i+(i%5===0?1:0))%4],classes[i%4],'60 s'])]:example}
+$('kind').onchange=()=>{
+ const cl=$('kind').value==='class'
+ $('quant').hidden=cl
+ $('method').textContent=cl?'Même durée pour chaque époque (unite = 60 s par exemple). Reprendre les mêmes libellés, accents et majuscules dans les deux colonnes.':'Chaque participant compte une fois après agrégation de ses paires.'
+ $('vsource').textContent=$('verror').textContent=$('vresults').innerHTML='';results=null
+}
+$('kind').onchange()
+$('vexample').onclick=()=>download(sample(),'paires')
+$('vdemo').onclick=()=>validateCsv(csv(sample()),'DÉMONSTRATION · données simulées')
 $('vopen').onclick=()=>$('vfile').click()
 $('vfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{validateCsv(await f.text(),f.name)}catch(err){$('verror').textContent=err.message;$('vresults').innerHTML='';$('vsource').textContent='';results=null}e.target.value=''}
 $('vexport').onclick=()=>{if(results)download(results,'accord');else $('verror').textContent='Chargez un fichier de paires.'}
