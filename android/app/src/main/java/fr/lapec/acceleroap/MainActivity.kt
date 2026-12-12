@@ -220,11 +220,38 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                 } else if (recording) {
                     Text("Enregistrement en cours depuis ${hhmm(since)}", fontWeight = FontWeight.Medium)
                     Text("Arrêt automatique à ${hhmm(until)}", style = MaterialTheme.typography.bodySmall)
-                    if (lastSample > 0) {
-                        Text("Dernière mesure reçue : ${hhmm(lastSample)}",
+                    val refresh = ticker(5000)
+                    val now = remember(refresh, lastSample) { System.currentTimeMillis() }
+                    val received = lastSample >= since && lastSample > 0L
+                    val delaySeconds = ((now - if (received) lastSample else since) / 1000L).coerceAtLeast(0L)
+                    val stale = delaySeconds >= 60L
+                    val lowCoverage = hourCoverage >= 0 && hourCoverage < 0.95
+                    Text(
+                        when {
+                            stale -> "Aucune mesure récente · vérification conseillée"
+                            !received -> "En attente du capteur"
+                            lowCoverage -> "Signal reçu · couverture partielle"
+                            else -> "Signal reçu"
+                        },
+                        color = if (stale || lowCoverage) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (stale || lowCoverage) {
+                        Text("Les données peuvent arriver par lots. Si le message persiste, vérifiez les réglages de batterie.",
+                            style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onOpenReliability) { Text("Contrôler la fiabilité") }
+                    }
+                    if (received) {
+                        Text("Dernière mesure reçue à ${hhmm(lastSample)} · il y a ${minSec(delaySeconds)}",
                             style = MaterialTheme.typography.bodySmall)
                     }
                     if (hourCoverage >= 0) {
+                        LinearProgressIndicator(
+                            progress = { hourCoverage.toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = if (lowCoverage) MaterialTheme.colorScheme.error else OK_GREEN,
+                        )
                         Text("Mesures reçues sur la dernière heure : ${pct(hourCoverage)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (hourCoverage >= 0.95) OK_GREEN else MaterialTheme.colorScheme.error)
@@ -297,7 +324,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                 StatCard("Pauses actives", "${s.activeBreaks}", "fins de périodes immobiles", Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Temps immobile", hoursMinutes(s.stillMinutes), "téléphone posé compris", Modifier.weight(1f))
+                StatCard("Téléphone immobile", hoursMinutes(s.stillMinutes), "téléphone posé compris", Modifier.weight(1f))
                 StatCard("Plus longue immobilité", hoursMinutes(s.longestStill), "d'affilée", Modifier.weight(1f))
             }
             Card(Modifier.fillMaxWidth()) {
