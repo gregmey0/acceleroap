@@ -1,0 +1,81 @@
+name: AcceleroAP V2 - tests et binaires
+on:
+  push:
+    branches: [codex/acceleroap-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compiler l'APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AcceleroAP-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+  verification:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: analyse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node tests/recherche.cjs
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest tests -q
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: analyse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt pyinstaller tzdata
+      - name: Construire AcceleroAP-Analyse.exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name AcceleroAP-Analyse
+          --add-data "acceleroap/config_defaut.toml;acceleroap"
+          --add-data "acceleroap/static;acceleroap/static"
+          --collect-data tzdata
+          AcceleroAP_Analyse.py
+      - name: Vérifier l'exécutable (analyse de données simulées, puis ouverture de la fenêtre)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\AcceleroAP-Analyse.exe" -ArgumentList "--test-auto", "$env:RUNNER_TEMP\test_auto.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\test_auto.log"
+          if ($p.ExitCode -ne 0) { throw "Analyse de contrôle en échec" }
+          $p = Start-Process -FilePath "dist\AcceleroAP-Analyse.exe" -ArgumentList "--test-gui", "$env:RUNNER_TEMP\test_gui.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\test_gui.log"
+          if ($p.ExitCode -ne 0) { throw "Ouverture de la fenêtre en échec" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AcceleroAP-Analyse-windows
+          path: analyse/dist/AcceleroAP-Analyse.exe
