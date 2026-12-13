@@ -207,7 +207,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(formatDate(today), style = MaterialTheme.typography.headlineSmall)
+        Text("ActiPoche Lab · "+formatDate(today), style = MaterialTheme.typography.headlineSmall)
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (recording && testRunning) {
@@ -358,7 +358,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
             },
             title = { Text("Enregistrement fiable") },
             text = {
-                Text("AccéléroAP doit pouvoir fonctionner en arrière-plan toute la journée. Touchez " +
+                Text("ActiPoche Lab doit pouvoir fonctionner en arrière-plan toute la journée. Touchez " +
                     "« Autoriser », puis « Autoriser » dans la fenêtre du téléphone, et relancez " +
                     "l'enregistrement.")
             },
