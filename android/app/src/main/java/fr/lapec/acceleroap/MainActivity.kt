@@ -11,6 +11,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.width
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -102,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     primaryContainer = Color(0xFFBDF5E7),
                     secondary = Color(0xFF325483),
                     secondaryContainer = Color(0xFFC9F4E9),
-                    background = Color(0xFFF0F5F7),
+                    background = Color(0xFFF4F5FB),
                     surface = Color.White,
                     surfaceVariant = Color(0xFFE2ECEF),
                     onSurface = Ink, onBackground = Ink,
@@ -153,20 +157,66 @@ private fun pct(v: Double): String = "${(v * 100).roundToInt()} %"
 
 private fun minSec(s: Long): String = if (s < 60) "$s s" else "${s / 60} min ${"%02d".format(s % 60)} s"
 
-private val Ink = Color(0xFF112E42)
-private val Mint = Color(0xFF68E3BC)
+private val Ink = Color(0xFF161B42)
+private val Mint = Color(0xFF31F2C2)
+
+private val Ember = Color(0xFFFF830F)
+
+@Composable
+private fun TabGlyph(index: Int, tint: Color) {
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.width / 24
+        val pen = Stroke(1.9f*u, cap = StrokeCap.Round)
+        fun line(a:Int,b:Int,c:Int,d:Int) {
+            drawLine(tint, Offset(a*u,b*u), Offset(c*u,d*u), pen.width, StrokeCap.Round)
+        }
+        when(index) {
+            0 -> { line(3,10,12,3); line(12,3,21,10); line(5,9,5,20)
+                line(19,9,19,20); line(5,20,19,20); line(12,15,12,19) }
+            1 -> { drawRoundRect(tint, Offset(3*u,5*u),Size(18*u,16*u),CornerRadius(3*u),style=pen)
+                line(8,3,8,7); line(16,3,16,7); line(4,10,20,10); line(8,15,11,15) }
+            2 -> { line(12,4,12,15); line(7,9,12,4); line(12,4,17,9)
+                line(4,15,4,20); line(4,20,20,20); line(20,20,20,15) }
+            3 -> { line(2,13,6,13); line(6,13,10,4); line(10,4,14,20)
+                line(14,20,18,11); line(18,11,22,11) }
+            else -> { for (y in listOf(5,12,19)) {
+                val x = if (y == 12) 15 else 9
+                line(3,y,x-3,y); line(x+3,y,21,y)
+                drawCircle(tint, 2.5f*u, Offset(x*u,y*u),style=pen)
+            } }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(label: String) {
+    Row(Modifier.fillMaxWidth().padding(top=8.dp, bottom=4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(Ember, RoundedCornerShape(4.dp)))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
+}
 
 @Composable
 private fun Banner(title: String, subtitle: String) {
     Column(Modifier.fillMaxWidth().background(
-        Brush.horizontalGradient(listOf(Ink, Color(0xFF105C60))),
-        RoundedCornerShape(24.dp)).padding(20.dp)) {
-        Text("ACTIPOCHE   /   LAB", color = Mint, fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp, style = MaterialTheme.typography.labelMedium)
-        Spacer(Modifier.height(10.dp))
+        Brush.horizontalGradient(listOf(Ink, Color(0xFF29316B))),
+        RoundedCornerShape(24.dp)).drawBehind {
+            for (i in 0..3) drawArc(Mint.copy(alpha=.10f),110f,120f,false,
+                Offset(size.width-size.height*(.65f+i*.12f),size.height*(-.64f-i*.12f)),
+                Size(size.height*(1.4f+i*.24f),size.height*(1.4f+i*.24f)),style=Stroke(1.5.dp.toPx()))
+        }.padding(horizontal=20.dp, vertical=16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.lab_mark), null, Modifier.size(44.dp))
+            Text("ActiPoche", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Spacer(Modifier.width(6.dp))
+            Text("LAB", color = Mint, letterSpacing = 1.sp, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(6.dp))
         Text(title, color = Color.White, fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.headlineSmall)
-        Text(subtitle, color = Color(0xFFCEEAE9), style = MaterialTheme.typography.bodyMedium)
+        Text(subtitle, color = Color(0xFFDCE0FF), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -179,7 +229,7 @@ private fun StepRing(steps: Int, goal: Int) {
             Box(Modifier.size(94.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(80.dp)) {
                     val stroke = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
-                    drawCircle(Color(0xFF355568), style = stroke)
+                    drawCircle(Color(0xFF434B82), style = stroke)
                     if (progress > 0) drawArc(Mint, -90f, 360f * progress, false, style = stroke)
                 }
                 Text("${(progress * 100).roundToInt()} %", color = Mint, fontWeight = FontWeight.Bold)
@@ -189,7 +239,7 @@ private fun StepRing(steps: Int, goal: Int) {
                     style = MaterialTheme.typography.labelMedium)
                 Text(String.format(Locale.FRANCE, "%,d", steps), color = Color.White,
                     fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineMedium)
-                Text("Objectif de $goal pas", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                Text(if (steps >= goal) "Objectif atteint · $goal pas" else "${goal-steps} pas avant l’objectif de $goal", color = Color.White, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -215,17 +265,17 @@ fun App() {
         if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
     var tab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Accueil" to "◉", "Jours" to "▤", "Envoi" to "↑", "Signal" to "✓", "Réglages" to "⚙")
+    val tabs = listOf("Accueil", "Jours", "Envoi", "Signal", "Réglages")
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
-                tabs.forEachIndexed { i, (label, symbol) ->
+                tabs.forEachIndexed { i, label ->
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Mint),
-                        icon = { Text(symbol, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
-                        label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                        icon = { TabGlyph(i, if (tab == i) Ink else Color(0xFF596081)) },
+                        label = { Text(label, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp, maxLines = 1) },
                     )
                 }
             }
@@ -282,7 +332,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                         Text("Arrêter le test")
                     }
                 } else if (recording) {
-                    Text("Enregistrement en cours depuis ${hhmm(since)}", fontWeight = FontWeight.Medium)
+                    SectionLabel("Mesure active depuis ${hhmm(since)}")
                     Text("Arrêt automatique à ${hhmm(until)}", style = MaterialTheme.typography.bodySmall)
                     val refresh = ticker(5000)
                     val now = remember(refresh, lastSample) { System.currentTimeMillis() }
@@ -328,7 +378,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                         Text("Arrêter l'enregistrement")
                     }
                 } else {
-                    Text("Enregistrement arrêté", fontWeight = FontWeight.Medium)
+                    SectionLabel("Prêt pour une mesure")
                     val tick = ticker(5000)
                     val sent = remember(tick) { prefs.sentAt(today) }
                     val pending = remember(tick) { today in prefs.pendingDays }
@@ -361,7 +411,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
         if (!recording && !prefs.lastTestPassed) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Téléphone pas encore vérifié", fontWeight = FontWeight.Medium,
+                    Text("Vérification du téléphone à faire", fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error)
                     Text("Avant la première journée de mesure, faites les réglages et le test de " +
                         "l'onglet Signal (une seule fois).", style = MaterialTheme.typography.bodySmall)
@@ -383,7 +433,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
             }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Pas par heure", style = MaterialTheme.typography.labelLarge)
+                    SectionLabel("Pas par heure")
                     HourlyChart(s.stepsByHour)
                 }
             }
@@ -456,7 +506,7 @@ fun HourlyChart(steps: IntArray) {
             val w = size.width / hours.size
             hours.forEachIndexed { i, h ->
                 val bh = size.height * steps[h] / maxV.toFloat()
-                if (bh > 0f) drawRoundRect(if (steps[h] == maxV) Ink else color, topLeft = Offset(i * w + w * 0.15f, size.height - bh), size = Size(w * 0.7f, bh), cornerRadius = CornerRadius(w * 0.18f))
+                if (bh > 0f) drawRoundRect(if (steps[h] == maxV) Ember else color, topLeft = Offset(i * w + w * 0.15f, size.height - bh), size = Size(w * 0.7f, bh), cornerRadius = CornerRadius(w * 0.18f))
             }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -480,15 +530,16 @@ fun HistoryScreen(prefs: Prefs, storage: Storage) {
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { Banner("Mes journées", "Enregistrements disponibles sur ce téléphone") }
+        item { Banner("Mes journées", "${days.size} journée(s) sur ce téléphone") }
         if (days.isEmpty()) item { Text("Aucun jour enregistré pour l'instant.") }
         items(days) { d ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(formatDate(d.date), fontWeight = FontWeight.Medium)
+                    SectionLabel(formatDate(d.date))
                     Text("${hoursMinutes(d.minutesRecorded)} enregistrées",
                         style = MaterialTheme.typography.bodySmall)
                     if (prefs.showResults) {
+                        LinearProgressIndicator(progress = { (d.steps / prefs.stepGoal.coerceAtLeast(1).toFloat()).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth().padding(vertical=8.dp))
                         Text("${d.steps} pas · ${hoursMinutes(d.activeMinutes)} actives · " +
                             "plus longue immobilité ${hoursMinutes(d.longestStill)}")
                     }
@@ -527,7 +578,7 @@ fun ExportScreen(prefs: Prefs, storage: Storage) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Banner("Envoi des journées", "Suivre les transferts vers le laboratoire")
-        Text("Participant : ${prefs.participant.ifBlank { "non renseigné" }}")
+        SectionLabel("Code · ${prefs.participant.ifBlank { "non renseigné" }}")
         Text("Cochez les jours à envoyer. L'archive (.zip) peut être envoyée par courriel, " +
             "déposée sur un espace de stockage ou copiée sur un ordinateur.",
             style = MaterialTheme.typography.bodySmall)
@@ -536,6 +587,7 @@ fun ExportScreen(prefs: Prefs, storage: Storage) {
         val pending = remember(tick) { prefs.pendingDays }
         val uploadError = remember(tick) { prefs.lastUploadError }
         LaunchedEffect(tick) { exported = prefs.exportedDays }
+        Text("${selected.size} sur ${days.size} sélectionné(s)", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         days.forEach { d ->
             val sent = remember(tick, d) { prefs.sentAt(d) }
             val status = when {
@@ -544,12 +596,12 @@ fun ExportScreen(prefs: Prefs, storage: Storage) {
                 d in exported -> " · exporté"
                 else -> ""
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(if (d in selected) Color(0xFFD3F9EF) else Color.White, RoundedCornerShape(16.dp)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = d in selected,
                     onCheckedChange = { c -> selected = if (c) selected + d else selected - d },
                 )
-                Text(formatDate(d) + " · " + mb(sizes[d]) + status)
+                Column { Text(formatDate(d),fontWeight=FontWeight.Bold); Text(mb(sizes[d])+status,style=MaterialTheme.typography.bodySmall) }
             }
         }
         val dropOk = Uploader.parseShare(prefs.dropUrl) != null
@@ -661,6 +713,7 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Banner("Réglages", "Profil de mesure et dépôt du laboratoire")
+        SectionLabel("Participant et appareil")
         OutlinedTextField(
             value = participant,
             onValueChange = {
@@ -746,7 +799,7 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
             Switch(checked = weekdays, onCheckedChange = { weekdays = it; prefs.reminderWeekdaysOnly = it })
         }
         HorizontalDivider()
-        Text("Envoi au laboratoire", fontWeight = FontWeight.Medium)
+        SectionLabel("Envoi au laboratoire")
         OutlinedTextField(
             value = dropUrl,
             onValueChange = { dropUrl = it; prefs.dropUrl = it },
@@ -853,7 +906,7 @@ fun ReliabilityScreen(prefs: Prefs) {
 
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("1. Contrôles automatiques", style = MaterialTheme.typography.titleMedium)
+                SectionLabel("1. Contrôles automatiques")
                 CheckRow(battery, "Optimisation de la batterie retirée", "Autoriser") {
                     DeviceCheck.requestIgnoreBatteryOptimizations(ctx)
                 }
@@ -874,7 +927,7 @@ fun ReliabilityScreen(prefs: Prefs) {
 
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("2. Réglages propres à ${Brand.label()}", style = MaterialTheme.typography.titleMedium)
+                SectionLabel("2. Réglages propres à ${Brand.label()}")
                 Text("Le téléphone ne permet pas à l'appli de vérifier ces réglages : faites-les, puis " +
                     "cochez-les. Si un menu n'existe pas, cherchez le mot indiqué dans les Paramètres.",
                     style = MaterialTheme.typography.bodySmall)
@@ -905,7 +958,7 @@ fun ReliabilityScreen(prefs: Prefs) {
 
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("3. Test de fiabilité", style = MaterialTheme.typography.titleMedium)
+                SectionLabel("3. Test de fiabilité")
                 when {
                     recording && testRunning -> {
                         Text("Test en cours jusqu'à ${hhmm(until)}. Laissez le téléphone en poche, écran " +
