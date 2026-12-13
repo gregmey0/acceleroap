@@ -140,8 +140,11 @@ def run_job(s: dict, password: str | None = None, full: bool = False, log=print)
         from .analyse import run_analysis
         run_analysis(depot, out_dir, cfg, log=log)
         excel = out_dir / "synthese.xlsx"
-    return {"explorateur": out_dir / "explorateur.html", "rapports": out_dir / "rapports" / "index.html",
-            "excel": excel, "dossier": out_dir}
+    job = {"db": db, "explorateur": out_dir / "explorateur.html", "rapports": out_dir / "rapports" / "index.html",
+            "excel": excel, "dossier": out_dir, "demo": s.get("demo", False)}
+    from .atelier import automatic
+    automatic(job, log)
+    return job
 
 
 def run_demo(log=print) -> dict:
@@ -155,6 +158,7 @@ def run_demo(log=print) -> dict:
     s = default_settings()
     s.update(source="dossier", dossier=str(root / "donnees"), sortie="base",
              base=str(root / "etude" / "essai.sqlite"), config="")
+    s["demo"] = True
     return run_job(s, log=log)
 
 
@@ -276,7 +280,9 @@ class App:
         self.b_run.pack(side="left")
         self.b_demo = ttk.Button(fb, text="Essai avec des données simulées", command=self._demo)
         self.b_demo.pack(side="left", padx=8)
-        self.pb = ttk.Progressbar(fb, mode="indeterminate", length=180)
+        self.b_studio = ttk.Button(fb, text="Atelier APA-S", command=self._studio, state="disabled")
+        self.b_studio.pack(side="left", padx=4)
+        self.pb = ttk.Progressbar(fb, mode="indeterminate", length=90)
         self.pb.pack(side="right")
 
         # Journal
@@ -422,6 +428,10 @@ class App:
         except OSError:
             pass
 
+    def _studio(self):
+        from .atelier import window
+        window(self.root, self.outputs.copy(), open_path)
+
     def _open(self, key: str):
         p = self.outputs.get(key)
         if p and Path(p).exists():
@@ -430,6 +440,7 @@ class App:
     # -- lancement ---------------------------------------------------------
     def _set_busy(self, busy: bool):
         self.busy = busy
+        self.b_studio.configure(state="disabled" if busy or not self.outputs else "normal")
         self._refresh()
         st = "disabled" if busy else "normal"
         self.b_run.configure(state=st)
@@ -521,6 +532,7 @@ class App:
             box.configure(state="disabled")
             out = self.outputs
         self.outputs = out or {}
+        self.b_studio.configure(state="normal" if self.outputs else "disabled")
         for key, b in (("explorateur", self.b_exp), ("rapports", self.b_rap), ("excel", self.b_xls),
                        ("dossier", self.b_dir)):
             b.configure(state="normal" if self.outputs.get(key) and Path(self.outputs[key]).exists() else "disabled")
@@ -571,7 +583,7 @@ def main(argv=None) -> int:
         try:
             if argv[0] == "--test-auto":
                 out = run_demo(log=log)
-                ok = all(Path(out[k]).exists() for k in ("explorateur", "rapports", "excel"))
+                ok = all(Path(out[k]).exists() for k in ("explorateur", "rapports", "excel", "bilans"))
                 log("TEST RÉUSSI" if ok else f"TEST ÉCHOUÉ : fichiers manquants {out}")
                 return 0 if ok else 1
             _start_window(close_after_ms=3000)
