@@ -41,6 +41,7 @@ KEY_VARS = [
     ("temps_debout_immobile_min", "Debout immobile (min)"),
 ]
 
+BRAND = '<header><svg width="48" height="48" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#161B42"/><path fill="#FFF9F1" d="M44 31 Q48 17 56 26 L77.5 69 C81 77 70 82 66.8 75 L49 39 Z"/><path fill="#31F2C2" d="M20.5 69 L42 27 Q47.7 18.3 56 25.7 L30.7 75 C27 82 16 77.8 20.5 69 Z"/><path fill="#31F2C2" d="M38 61 L72 43.7 C80 39.5 81 46.5 75 48.6 Z"/><path fill="#FF830F" d="M63 26.5 A7.35 7.35 0 1 0 77.7 26.5 A7.35 7.35 0 1 0 63 26.5 Z"/></svg><b>ActiPoche <span>LAB</span></b>Rapports de mesure</header>'
 CSS = """
 body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:24px auto;max-width:1100px;
 color:#222;padding:0 16px;line-height:1.5}
@@ -51,7 +52,15 @@ th,td{border:1px solid #ddd;padding:4px 6px;text-align:right}th{background:#f4f4
 td:first-child,th:first-child{text-align:left}
 .muted{color:#666;font-size:13px}.warn{color:#a04000}
 img{max-width:100%}.legend span{display:inline-block;padding:2px 8px;margin-right:6px;
-border-radius:3px;font-size:12px}
+border-radius:6px;font-size:12px}
+body{background:#f5f6fb;color:#161b42;font-family:"Segoe UI",system-ui,sans-serif}
+header{background:#161b42;color:#fff;border-radius:16px;display:flex;align-items:center;padding:10px 14px;gap:12px;flex-wrap:wrap}
+header b{font-size:20px;margin-right:auto}header span{font-size:14px;color:#31f2c2}
+a{color:#00695f}h1{letter-spacing:-.6px;font-size:28px}h2{border-left:4px solid #ff830f;padding:0 12px;border-bottom:0}
+table{display:block;overflow:auto;background:white;border-radius:12px;max-width:100%;width:fit-content}
+th{background:#e1f6f1}th,td{padding:8px 10px;border-color:#e0e5f1}
+img{border-radius:14px}li{padding:6px 0}
+@media print{body{background:white;margin:0;font-size:10pt}header{print-color-adjust:exact}img{break-inside:avoid}h2,h3{break-after:avoid}}
 """
 
 
@@ -133,7 +142,7 @@ def _day_figure(m: pd.DataFrame, date: str) -> str:
     a1.set_ylabel("ENMO (mg)")
     top = np.nanpercentile(enmo[has], 99.5) * 1.2 if has.any() else 100
     a1.set_ylim(0, max(100, min(600, top)))
-    a2.bar(x, w["pas"], width=width, color="#4a7c59", align="edge")
+    a2.bar(x, w["pas"], width=width, color="#007669", align="edge")
     a2.set_ylabel("pas/min")
     a2.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
     for a in (a0, a1, a2):
@@ -151,7 +160,7 @@ def _hourly_figure(hp: pd.DataFrame) -> str:
         return ""
     g = hp.groupby("heure")[["pas", "mvpa_min", "sedentaire_min"]].mean()
     fig, ax = plt.subplots(figsize=(11, 2.8))
-    ax.bar(g.index, g["pas"], color="#4a7c59")
+    ax.bar(g.index, g["pas"], color="#007669")
     ax.set_xlabel("heure")
     ax.set_ylabel("pas (moyenne)")
     ax.set_xticks(range(int(g.index.min()), int(g.index.max()) + 1))
@@ -163,8 +172,8 @@ def _hourly_figure(hp: pd.DataFrame) -> str:
 def _participant_html(r, cfg: dict) -> str:
     meta = r.meta
     days = pd.DataFrame(r.days)
-    out = [f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>"
-           f"<title>AccéléroAP – {html.escape(r.participant)}</title><style>{CSS}</style></head><body>"]
+    out = [f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'>"
+           f"<title>ActiPoche Lab – {html.escape(r.participant)}</title><style>{CSS}</style></head><body>{BRAND}"]
     out.append(f"<h1>Participant {html.escape(r.participant)}</h1>")
     out.append("<p class='muted'>"
                f"Téléphone : {html.escape(str(meta.get('fabricant', '')))} "
@@ -259,8 +268,8 @@ def write_index(rdir: Path, rows) -> None:
         cell = (f"<a href='{fname}'>{html.escape(str(pid))}</a>" if (rdir / fname).exists()
                 else html.escape(str(pid)))
         links.append(f"<tr><td>{cell}</td><td>{int(n)}</td><td>{int(nv)}</td></tr>")
-    index = (f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><title>AccéléroAP – "
-             f"rapports</title><style>{CSS}</style></head><body><h1>Rapports AccéléroAP</h1>"
+    index = (f"<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>ActiPoche Lab – "
+             f"rapports</title><style>{CSS}</style></head><body>{BRAND}<h1>Rapports individuels</h1>"
              "<table><tr><th>Participant</th><th>Jours</th><th>Jours valides</th></tr>"
              + "".join(links) + "</table></body></html>")
     (rdir / "index.html").write_text(index, encoding="utf-8")
