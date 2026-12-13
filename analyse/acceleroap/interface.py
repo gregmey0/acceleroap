@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import __version__
 
-TITRE = f"ActiPoche Lab 1.1 – Analyse (moteur AccéléroAP {__version__})"
+TITRE = f"ActiPoche Lab 1.2 – Analyse (moteur AccéléroAP {__version__})"
 
 
 # --------------------------------------------------------------------------
@@ -194,32 +194,72 @@ class App:
         s = load_settings()
 
         root.title(TITRE)
-        root.minsize(740, 660)
-        try:
-            ttk.Style().theme_use("vista" if sys.platform.startswith("win") else "clam")
-        except tk.TclError:
-            pass
+        root.minsize(760, 585)
+        root.geometry("920x"+str(min(750,max(585,root.winfo_screenheight()-96))))
+        ink, paper, teal = "#161B42", "#F4F5FB", "#00695F"
+        root.configure(background=paper)
+        style = ttk.Style(root)
+        style.theme_use("clam")
+        style.configure(".", background=paper, foreground=ink, font=("Segoe UI",10),
+                        selectbackground=teal, selectforeground="white", bordercolor="#D9DDEB")
+        style.configure("TButton", background="#E6EAF6", foreground=ink, padding=(12,7),
+                        borderwidth=0, focuscolor="#7799BA", font=("Segoe UI",10,"bold"))
+        style.map("TButton", background=[("disabled","#E9ECF3"),("pressed","#C0D6E4"),("active","#D5DFF0")],
+                  foreground=[("disabled","#747C91")])
+        for name,base,hover in [("Action",teal,"#00564D"),("Lab",ink,"#313C7C")]:
+            style.configure(name+".TButton", background=base, foreground="white", padding=(16,9))
+            style.map(name+".TButton",background=[("disabled","#DBDFEC"),("active",hover)],
+                      foreground=[("disabled","#697289"),("!disabled","white")])
+        style.configure("TEntry",fieldbackground="white",padding=5)
+        style.map("TEntry",fieldbackground=[("disabled","#E9ECF5")])
+        style.configure("TNotebook",tabmargins=0,borderwidth=0)
+        style.configure("TNotebook.Tab",background="#E6EAF6",padding=(17,9),font=("Segoe UI",10,"bold"))
+        style.map("TNotebook.Tab",background=[("selected",ink),("active","#D6F8F1")],
+                  foreground=[("selected","white")])
+        style.configure("TProgressbar",background=teal,troughcolor="#DBDFEC")
+        for kind in ("TRadiobutton","TCheckbutton"):
+            style.map(kind,background=[("active","#E2F8F1")],indicatorbackground=[("selected",teal)])
+        mast = tk.Frame(root,bg=ink,padx=16,pady=8)
+        mast.pack(fill="x")
+        logo = Path(__file__).with_name("static")/"lab48.png"
+        if logo.is_file():
+            self.logo = tk.PhotoImage(file=str(logo))
+            root.iconphoto(True,self.logo)
+            tk.Label(mast,image=self.logo,bg=ink).pack(side="left")
+        tk.Label(mast,text="ActiPoche",font=("Segoe UI",16,"bold"),fg="white",bg=ink).pack(side="left")
+        tk.Label(mast,text="LAB",font=("Segoe UI",11,"bold"),fg="#31F2C2",bg=ink,padx=5).pack(side="left")
+        self.status = tk.StringVar(value="Prêt")
+        tk.Label(mast,textvariable=self.status,font=("Segoe UI",10,"bold"),fg="#31F2C2",bg=ink).pack(side="right")
+        tk.Label(mast,text="●",font=("Segoe UI",12),fg="#FF830F",bg=ink,padx=8).pack(side="right")
 
         self.v = {k: tk.StringVar(value=str(s.get(k, ""))) for k in default_settings()}
         self.v_tout = tk.BooleanVar(value=False)
         pad = {"padx": 8, "pady": 3}
 
-        main = ttk.Frame(root, padding=10)
+        main = ttk.Frame(root, padding=(18,14))
         main.pack(fill="both", expand=True)
         main.columnconfigure(0, weight=1)
 
         # 1. Données
-        f1 = ttk.LabelFrame(main, text=" 1. Données à analyser ", padding=8)
-        f1.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        book = ttk.Notebook(main)
+        book.grid(row=0,column=0,sticky="ew",pady=(0,12))
+        f1, f2, f3 = [ttk.Frame(book,padding=(12,10)) for _ in range(3)]
+        for panel,label in [(f1,"01    Données"),(f2,"02    Résultats et participants"),(f3,"03    Paramètres")]:
+            book.add(panel,text=label)
+        ttk.Label(f3,text="Configuration de l’analyse",font=("Segoe UI",13,"bold")).grid(
+            row=1,column=0,columnspan=3,sticky="w",pady=(14,4))
+        ttk.Label(f3,text="Laissez le champ vide pour appliquer les paramètres par défaut.\n"
+                  "Pour reprendre un protocole, sélectionnez son fichier TOML.").grid(
+            row=2,column=0,columnspan=3,sticky="w")
         f1.columnconfigure(1, weight=1)
-        ttk.Radiobutton(f1, text="Un dossier de mon ordinateur contenant les archives .zip envoyées par les téléphones",
+        ttk.Radiobutton(f1, text="Dossier local contenant les archives ZIP des téléphones",
                         variable=self.v["source"], value="dossier",
                         command=self._refresh).grid(row=0, column=0, columnspan=3, sticky="w")
         self.e_dossier = ttk.Entry(f1, textvariable=self.v["dossier"])
         self.e_dossier.grid(row=1, column=0, columnspan=2, sticky="ew", **pad)
         self.b_dossier = ttk.Button(f1, text="Parcourir…", command=self._pick_folder)
         self.b_dossier.grid(row=1, column=2, **pad)
-        ttk.Radiobutton(f1, text="Directement depuis le dossier de dépôt Nextcloud (cloud.univ-avignon.fr)",
+        ttk.Radiobutton(f1, text="Dépôt Nextcloud de l’université",
                         variable=self.v["source"], value="nextcloud",
                         command=self._refresh).grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
         ttk.Label(f1, text="Adresse WebDAV :").grid(row=3, column=0, sticky="w", padx=(24, 4))
@@ -238,10 +278,8 @@ class App:
         self.b_cloud.grid(row=4, column=2, **pad)
 
         # 2. Résultats
-        f2 = ttk.LabelFrame(main, text=" 2. Résultats ", padding=8)
-        f2.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         f2.columnconfigure(0, weight=1)
-        ttk.Radiobutton(f2, text="Mettre à jour la base de l'étude (recommandé : nouvelles journées ajoutées, pas de doublons)",
+        ttk.Radiobutton(f2, text="Mettre à jour la base de l’étude avec les nouvelles journées",
                         variable=self.v["sortie"], value="base",
                         command=self._refresh).grid(row=0, column=0, columnspan=2, sticky="w")
         self.e_base = ttk.Entry(f2, textvariable=self.v["base"])
@@ -265,8 +303,6 @@ class App:
         ttk.Button(f2, text="Ouvrir la fiche…", command=self._open_register).grid(row=6, column=2, **pad)
 
         # 3. Paramètres
-        f3 = ttk.LabelFrame(main, text=" 3. Paramètres d'analyse (facultatif : sinon réglages par défaut) ", padding=8)
-        f3.grid(row=2, column=0, sticky="ew", pady=(0, 8))
         f3.columnconfigure(0, weight=1)
         ttk.Entry(f3, textvariable=self.v["config"]).grid(row=0, column=0, sticky="ew", **pad)
         ttk.Button(f3, text="Choisir…", command=self._pick_config).grid(row=0, column=1, **pad)
@@ -276,11 +312,11 @@ class App:
         # Boutons
         fb = ttk.Frame(main)
         fb.grid(row=3, column=0, sticky="ew", pady=(2, 4))
-        self.b_run = ttk.Button(fb, text="Lancer l'analyse", command=self._run)
+        self.b_run = ttk.Button(fb, text="Lancer l’analyse", style="Action.TButton", command=self._run)
         self.b_run.pack(side="left")
-        self.b_demo = ttk.Button(fb, text="Essai avec des données simulées", command=self._demo)
+        self.b_demo = ttk.Button(fb, text="Essai simulé", command=self._demo)
         self.b_demo.pack(side="left", padx=8)
-        self.b_studio = ttk.Button(fb, text="Atelier APA-S", command=self._studio, state="disabled")
+        self.b_studio = ttk.Button(fb, text="Atelier APA-S", style="Lab.TButton", command=self._studio, state="disabled")
         self.b_studio.pack(side="left", padx=4)
         self.pb = ttk.Progressbar(fb, mode="indeterminate", length=90)
         self.pb.pack(side="right")
@@ -289,7 +325,7 @@ class App:
         fl = ttk.Frame(main)
         fl.grid(row=4, column=0, sticky="nsew")
         main.rowconfigure(4, weight=1)
-        self.log_txt = tk.Text(fl, height=10, wrap="word", state="disabled",
+        self.log_txt = tk.Text(fl, height=4, bg="white",fg=ink,relief="flat",padx=14,pady=10, wrap="word", state="disabled",
                                font=("Consolas" if sys.platform.startswith("win") else "TkFixedFont", 9))
         sb = ttk.Scrollbar(fl, command=self.log_txt.yview)
         self.log_txt.configure(yscrollcommand=sb.set)
@@ -302,19 +338,19 @@ class App:
         self.b_exp = ttk.Button(fr, text="Explorer les données",
                                 command=lambda: self._open("explorateur"), state="disabled")
         self.b_exp.pack(side="left")
-        self.b_rap = ttk.Button(fr, text="Rapports par participant",
+        self.b_rap = ttk.Button(fr, text="Rapports",
                                 command=lambda: self._open("rapports"), state="disabled")
         self.b_rap.pack(side="left", padx=8)
-        self.b_xls = ttk.Button(fr, text="Ouvrir le tableau Excel",
+        self.b_xls = ttk.Button(fr, text="Tableau Excel",
                                 command=lambda: self._open("excel"), state="disabled")
         self.b_xls.pack(side="left")
-        self.b_dir = ttk.Button(fr, text="Ouvrir le dossier des résultats",
+        self.b_dir = ttk.Button(fr, text="Dossier de résultats",
                                 command=lambda: self._open("dossier"), state="disabled")
         self.b_dir.pack(side="left", padx=8)
 
         self._refresh()
         self._log("Choisissez les données et l'emplacement des résultats, puis « Lancer l'analyse ». "
-                  "« Essai avec des données simulées » montre le résultat sans données réelles.")
+                  "« Essai simulé » montre le résultat sans données réelles.")
         root.after(100, self._poll)
 
     # -- utilitaires -------------------------------------------------------
@@ -440,6 +476,7 @@ class App:
     # -- lancement ---------------------------------------------------------
     def _set_busy(self, busy: bool):
         self.busy = busy
+        self.status.set("Traitement en cours…" if busy else "Prêt")
         self.b_studio.configure(state="disabled" if busy or not self.outputs else "normal")
         self._refresh()
         st = "disabled" if busy else "normal"
@@ -501,13 +538,14 @@ class App:
         self._start(run_job, s, pw, self.v_tout.get())
 
     def _demo(self):
-        self._log("\n— Essai avec des données simulées —")
+        self._log("\n— Essai simulé —")
         self._start(run_demo)
 
     def _finished(self, out, err):
         from tkinter import messagebox
         self._set_busy(False)
         if err:
+            self.status.set("À vérifier")
             self._log("Problème : " + err)
             messagebox.showerror(TITRE, err.splitlines()[0] if err else "Erreur")
             return
@@ -539,6 +577,7 @@ class App:
         if preview:
             return
         self._log("Terminé. Résultats dans : " + str(self.outputs.get("dossier", "")))
+        self.status.set("Démonstration" if self.outputs.get("demo") else "Analyse terminée")
         first = next((k for k in ("explorateur", "rapports") if Path(self.outputs.get(k, "")).exists()), None)
         if first:
             self._log("L'explorateur des données s'ouvre dans votre navigateur (graphiques, moyennes, "
