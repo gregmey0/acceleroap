@@ -2,7 +2,7 @@
 
     python -m acceleroap interface
 
-Version Windows autonome : AcceleroAP-Analyse.exe (construite par GitHub Actions avec
+Version Windows autonome : ActiPoche-Lab.exe (construite par GitHub Actions avec
 PyInstaller à partir de AcceleroAP_Analyse.py).
 
 Les traitements eux-mêmes sont ceux de la ligne de commande : `update_database`
@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import __version__
 
-TITRE = f"AccéléroAP – Analyse (version {__version__})"
+TITRE = f"ActiPoche Lab – Analyse (moteur AccéléroAP {__version__})"
 
 
 # --------------------------------------------------------------------------
@@ -33,12 +33,12 @@ TITRE = f"AccéléroAP – Analyse (version {__version__})"
 
 def _settings_path() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home() / ".config")
-    return Path(base) / "AcceleroAP" / "interface.json"
+    return Path(base) / "ActiPocheLab" / "interface.json"
 
 
 def _documents() -> Path:
     d = Path.home() / "Documents"
-    return (d if d.exists() else Path.home()) / "AcceleroAP"
+    return (d if d.exists() else Path.home()) / "ActiPocheLab"
 
 
 def default_settings() -> dict:
@@ -49,7 +49,7 @@ def default_settings() -> dict:
         "webdav": "",
         "utilisateur": "",
         "sortie": "base",
-        "base": str(doc / "etude" / "acceleroap_etude.sqlite"),
+        "base": str(doc / "etude" / "actipoche_lab.sqlite"),
         "resultats": str(doc / "resultats"),
         "config": "",
         "participants": "",
@@ -89,6 +89,13 @@ def open_path(p: str | Path) -> None:
 # --------------------------------------------------------------------------
 # Traitements (sans interface graphique : testables et utilisés par la fenêtre)
 # --------------------------------------------------------------------------
+
+def preview_cloud(s: dict, password: str, log=print) -> dict:
+    from .nextcloud import list_zips
+    log("Lecture de la liste des archives Nextcloud…")
+    files = list_zips(s["webdav"].strip(), s["utilisateur"].strip(), password)
+    return {"preview": sorted(files, key=lambda item: item["nom"].casefold())}
+
 
 def run_job(s: dict, password: str | None = None, full: bool = False, log=print) -> dict:
     """Exécute l'analyse décrite par les réglages `s`. Renvoie les chemins produits."""
@@ -141,7 +148,7 @@ def run_demo(log=print) -> dict:
     """Données simulées (2 participants × 3 jours) analysées dans le dossier temporaire."""
     from .simulation import simulate
 
-    root = Path(tempfile.gettempdir()) / "AcceleroAP_essai"
+    root = Path(tempfile.gettempdir()) / "ActiPocheLab_essai"
     shutil.rmtree(root, ignore_errors=True)
     log("Création de données simulées (2 participants, 3 jours)…")
     simulate(root / "donnees", 2, 3, 1, par_jour=True)
@@ -222,6 +229,9 @@ class App:
                        "suivie de /AcceleroAP_depot. Le mot de passe d'application est demandé à "
                        "chaque lancement et n'est jamais enregistré.").grid(
             row=5, column=0, columnspan=3, sticky="w", padx=(24, 4))
+
+        self.b_cloud = ttk.Button(f1, text="Voir les ZIP du cloud", command=self._preview)
+        self.b_cloud.grid(row=4, column=2, **pad)
 
         # 2. Résultats
         f2 = ttk.LabelFrame(main, text=" 2. Résultats ", padding=8)
@@ -310,6 +320,7 @@ class App:
         base = self.v["sortie"].get() == "base"
         for w in (self.e_dossier, self.b_dossier):
             w.configure(state="disabled" if nc else "normal")
+        self.b_cloud.configure(state="normal" if nc and not self.busy else "disabled")
         for w in (self.e_webdav, self.e_user):
             w.configure(state="normal" if nc else "disabled")
         for w in (self.e_base, self.b_base, self.c_tout):
@@ -419,6 +430,7 @@ class App:
     # -- lancement ---------------------------------------------------------
     def _set_busy(self, busy: bool):
         self.busy = busy
+        self._refresh()
         st = "disabled" if busy else "normal"
         self.b_run.configure(state=st)
         self.b_demo.configure(state=st)
@@ -443,13 +455,24 @@ class App:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _preview(self):
+        from tkinter import messagebox, simpledialog
+        s = self._settings()
+        if not s["webdav"].strip() or not s["utilisateur"].strip():
+            messagebox.showinfo(TITRE, "Renseignez l’adresse WebDAV du dossier et votre identifiant.")
+            return
+        pw = simpledialog.askstring(TITRE, "Mot de passe d’application Nextcloud",
+                                    show="•", parent=self.root)
+        if pw:
+            self._start(preview_cloud, s, pw)
+
     def _run(self):
         from tkinter import messagebox, simpledialog
         s = self._settings()
         save_settings(s)
         pw = None
         if s["source"] == "nextcloud":
-            pw = os.environ.get("ACCELEROAP_MDP") or simpledialog.askstring(
+            pw = simpledialog.askstring(
                 TITRE, f"Mot de passe d'application Nextcloud pour {s['utilisateur'] or '?'} :",
                 show="•", parent=self.root)
             if not pw:
@@ -477,10 +500,32 @@ class App:
             self._log("Problème : " + err)
             messagebox.showerror(TITRE, err.splitlines()[0] if err else "Erreur")
             return
+        preview = bool(out and "preview" in out)
+        if preview:
+            import tkinter as tk
+            from tkinter import ttk
+            window = tk.Toplevel(self.root)
+            window.title("ActiPoche Lab · Archives Nextcloud")
+            window.geometry("760x420")
+            files = out["preview"]
+            ttk.Label(window, text=f"{len(files)} ZIP dans ce dossier (hors sous-dossiers). "
+                      "Aucune archive téléchargée.").pack(pady=8)
+            ttk.Label(window, text="Fermez cette fenêtre puis choisissez Lancer l’analyse pour récupérer les archives.").pack()
+            box = tk.Text(window, wrap="none", height=12)
+            bar = ttk.Scrollbar(window, command=box.yview)
+            box.configure(yscrollcommand=bar.set)
+            bar.pack(side="right", fill="y")
+            box.pack(fill="both", expand=True, padx=8, pady=8)
+            for item in files:
+                box.insert("end", f"{item['taille']/1048576:8.2f} Mo   {item['nom']}\n")
+            box.configure(state="disabled")
+            out = self.outputs
         self.outputs = out or {}
         for key, b in (("explorateur", self.b_exp), ("rapports", self.b_rap), ("excel", self.b_xls),
                        ("dossier", self.b_dir)):
-            b.configure(state="normal" if Path(self.outputs.get(key, "")).exists() else "disabled")
+            b.configure(state="normal" if self.outputs.get(key) and Path(self.outputs[key]).exists() else "disabled")
+        if preview:
+            return
         self._log("Terminé. Résultats dans : " + str(self.outputs.get("dossier", "")))
         first = next((k for k in ("explorateur", "rapports") if Path(self.outputs.get(k, "")).exists()), None)
         if first:
