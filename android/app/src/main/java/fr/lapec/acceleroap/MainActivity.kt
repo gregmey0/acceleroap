@@ -1,5 +1,16 @@
 package fr.lapec.acceleroap
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.sp
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -86,9 +97,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
-                    primary = Color(0xFF1F5F8B),
-                    secondary = Color(0xFF4A7C59),
-                )
+                    primary = Color(0xFF006B63),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xFFBDF5E7),
+                    secondary = Color(0xFF325483),
+                    secondaryContainer = Color(0xFFC9F4E9),
+                    background = Color(0xFFF0F5F7),
+                    surface = Color.White,
+                    surfaceVariant = Color(0xFFE2ECEF),
+                    onSurface = Ink, onBackground = Ink,
+                    onSurfaceVariant = Color(0xFF415967),
+                ),
+                shapes = Shapes(small = RoundedCornerShape(12.dp),
+                    medium = RoundedCornerShape(18.dp), large = RoundedCornerShape(24.dp))
             ) { App() }
         }
     }
@@ -132,6 +153,48 @@ private fun pct(v: Double): String = "${(v * 100).roundToInt()} %"
 
 private fun minSec(s: Long): String = if (s < 60) "$s s" else "${s / 60} min ${"%02d".format(s % 60)} s"
 
+private val Ink = Color(0xFF112E42)
+private val Mint = Color(0xFF68E3BC)
+
+@Composable
+private fun Banner(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().background(
+        Brush.horizontalGradient(listOf(Ink, Color(0xFF105C60))),
+        RoundedCornerShape(24.dp)).padding(20.dp)) {
+        Text("ACTIPOCHE   /   LAB", color = Mint, fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp, style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(10.dp))
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.headlineSmall)
+        Text(subtitle, color = Color(0xFFCEEAE9), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun StepRing(steps: Int, goal: Int) {
+    val progress = (steps.toFloat() / goal).coerceIn(0f, 1f)
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink)) {
+        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Box(Modifier.size(94.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(80.dp)) {
+                    val stroke = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+                    drawCircle(Color(0xFF355568), style = stroke)
+                    if (progress > 0) drawArc(Mint, -90f, 360f * progress, false, style = stroke)
+                }
+                Text("${(progress * 100).roundToInt()} %", color = Mint, fontWeight = FontWeight.Bold)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("PAS DU JOUR", color = Mint, letterSpacing = 1.sp,
+                    style = MaterialTheme.typography.labelMedium)
+                Text(String.format(Locale.FRANCE, "%,d", steps), color = Color.White,
+                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineMedium)
+                Text("Objectif de $goal pas", color = Color.White, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
 private val OK_GREEN = Color(0xFF2E7D32)
 
 // ----------------------------------------------------------------------------- application
@@ -152,16 +215,17 @@ fun App() {
         if (missing.isNotEmpty()) launcher.launch(missing.toTypedArray())
     }
     var tab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Aujourd'hui" to "◉", "Historique" to "☰", "Export" to "⇪", "Fiabilité" to "✓", "Réglages" to "⚙")
+    val tabs = listOf("Accueil" to "◉", "Jours" to "▤", "Envoi" to "↑", "Signal" to "✓", "Réglages" to "⚙")
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                 tabs.forEachIndexed { i, (label, symbol) ->
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Text(symbol) },
-                        label = { Text(label) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = Ink, indicatorColor = Mint),
+                        icon = { Text(symbol, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text(label, fontSize = 11.sp, maxLines = 1) },
                     )
                 }
             }
@@ -207,12 +271,12 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("ActiPoche Lab · "+formatDate(today), style = MaterialTheme.typography.headlineSmall)
-        Card(Modifier.fillMaxWidth()) {
+        Banner(formatDate(today), if (recording) "Mesure en cours" else if (prefs.showResults) "Votre journée en mouvement" else "Mode étude · résultats masqués")
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (recording && testRunning) {
                     Text("Test de fiabilité en cours", fontWeight = FontWeight.Medium)
-                    Text("Fin du test à ${hhmm(until)} : voir l'onglet Fiabilité.",
+                    Text("Fin du test à ${hhmm(until)} : voir l'onglet Signal.",
                         style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { RecordingService.stop(ctx) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Arrêter le test")
@@ -295,30 +359,20 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
         }
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (!recording && !prefs.lastTestPassed) {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Téléphone pas encore vérifié", fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.error)
                     Text("Avant la première journée de mesure, faites les réglages et le test de " +
-                        "l'onglet Fiabilité (une seule fois).", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onOpenReliability) { Text("Ouvrir l'onglet Fiabilité") }
+                        "l'onglet Signal (une seule fois).", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = onOpenReliability) { Text("Ouvrir l'onglet Signal") }
                 }
             }
         }
 
         if (prefs.showResults) {
             val goal = prefs.stepGoal.coerceAtLeast(1)
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Pas", style = MaterialTheme.typography.labelLarge)
-                    Text("${s.steps}", style = MaterialTheme.typography.displaySmall)
-                    LinearProgressIndicator(
-                        progress = { (s.steps / goal.toFloat()).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text("Objectif : $goal pas", style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            StepRing(s.steps, goal)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard("Minutes actives", hoursMinutes(s.activeMinutes), "marche rapide ou plus", Modifier.weight(1f))
                 StatCard("Pauses actives", "${s.activeBreaks}", "fins de périodes immobiles", Modifier.weight(1f))
@@ -327,7 +381,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                 StatCard("Téléphone immobile", hoursMinutes(s.stillMinutes), "téléphone posé compris", Modifier.weight(1f))
                 StatCard("Plus longue immobilité", hoursMinutes(s.longestStill), "d'affilée", Modifier.weight(1f))
             }
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Pas par heure", style = MaterialTheme.typography.labelLarge)
                     HourlyChart(s.stepsByHour)
@@ -376,10 +430,10 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
 
 @Composable
 fun StatCard(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
-    Card(modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Column(Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium)
-            Text(value, style = MaterialTheme.typography.titleLarge)
+            Text(value, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             Text(sub, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -402,7 +456,7 @@ fun HourlyChart(steps: IntArray) {
             val w = size.width / hours.size
             hours.forEachIndexed { i, h ->
                 val bh = size.height * steps[h] / maxV.toFloat()
-                drawRect(color, topLeft = Offset(i * w + w * 0.15f, size.height - bh), size = Size(w * 0.7f, bh))
+                if (bh > 0f) drawRoundRect(if (steps[h] == maxV) Ink else color, topLeft = Offset(i * w + w * 0.15f, size.height - bh), size = Size(w * 0.7f, bh), cornerRadius = CornerRadius(w * 0.18f))
             }
         }
         Row(Modifier.fillMaxWidth()) {
@@ -426,10 +480,10 @@ fun HistoryScreen(prefs: Prefs, storage: Storage) {
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { Text("Historique", style = MaterialTheme.typography.headlineSmall) }
+        item { Banner("Mes journées", "Enregistrements disponibles sur ce téléphone") }
         if (days.isEmpty()) item { Text("Aucun jour enregistré pour l'instant.") }
         items(days) { d ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(formatDate(d.date), fontWeight = FontWeight.Medium)
                     Text("${hoursMinutes(d.minutesRecorded)} enregistrées",
@@ -472,7 +526,7 @@ fun ExportScreen(prefs: Prefs, storage: Storage) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Export des données", style = MaterialTheme.typography.headlineSmall)
+        Banner("Envoi des journées", "Suivre les transferts vers le laboratoire")
         Text("Participant : ${prefs.participant.ifBlank { "non renseigné" }}")
         Text("Cochez les jours à envoyer. L'archive (.zip) peut être envoyée par courriel, " +
             "déposée sur un espace de stockage ou copiée sur un ordinateur.",
@@ -606,7 +660,7 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Réglages", style = MaterialTheme.typography.headlineSmall)
+        Banner("Réglages", "Profil de mesure et dépôt du laboratoire")
         OutlinedTextField(
             value = participant,
             onValueChange = {
@@ -747,7 +801,7 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Autoriser l'enregistrement en arrière-plan") }
         Text("Les autres réglages propres à la marque du téléphone, et le test de fiabilité, sont " +
-            "dans l'onglet Fiabilité.", style = MaterialTheme.typography.bodySmall)
+            "dans l'onglet Signal.", style = MaterialTheme.typography.bodySmall)
         val info = sensorInfo.ifBlank {
             val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
             val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true)
@@ -793,11 +847,11 @@ fun ReliabilityScreen(prefs: Prefs) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Fiabilité de l'enregistrement", style = MaterialTheme.typography.headlineSmall)
+        Banner("Qualité du signal", "Préparer le téléphone avant la mesure")
         Text("À faire une fois, à l'installation : les contrôles automatiques, les réglages de la " +
             "marque, puis un test de 30 minutes.", style = MaterialTheme.typography.bodySmall)
 
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("1. Contrôles automatiques", style = MaterialTheme.typography.titleMedium)
                 CheckRow(battery, "Optimisation de la batterie retirée", "Autoriser") {
@@ -818,7 +872,7 @@ fun ReliabilityScreen(prefs: Prefs) {
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("2. Réglages propres à ${Brand.label()}", style = MaterialTheme.typography.titleMedium)
                 Text("Le téléphone ne permet pas à l'appli de vérifier ces réglages : faites-les, puis " +
@@ -849,7 +903,7 @@ fun ReliabilityScreen(prefs: Prefs) {
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("3. Test de fiabilité", style = MaterialTheme.typography.titleMedium)
                 when {
