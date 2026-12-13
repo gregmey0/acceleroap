@@ -3,6 +3,10 @@ const source=fs.readFileSync(path.join(__dirname,'../acceleroap/static/recherche
 const assert=require("node:assert/strict"),els={},document={getElementById:id=>els[id]??={value:({metric:'0',hours:'4',days:'1',pct:'0',target:'8'})[id]||''}}
 vm.runInNewContext(source+';\n('+checks.toString()+')()', {document,assert,console})
 function checks(){
+const old='<script>const DATA = '+JSON.stringify({jours:[{participant:'XYZ123',date:'2026-12-01',duree_port_min:480,temps_sedentaire_min:120}]})+';</script>'
+assert.equal(parse(fromExplorer(old))[0].temps_sedentaire_min,'120')
+assert.throws(()=>fromExplorer('<script>alert(1)</script>'))
+
 assert.equal(log.length,121)
 assert.equal(log.filter(r=>r.status===1).length,2)
 assert.equal(log.filter(r=>r.status===3).length,1)
