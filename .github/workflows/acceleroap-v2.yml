@@ -80,3 +80,8 @@ jobs:
         with:
           name: ActiPoche-Lab-windows
           path: analyse/dist/ActiPoche-Lab.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ActiPoche-Exemples
+          path: ${{ runner.temp }}/ActiPoche-Exemples
+          if-no-files-found: error
