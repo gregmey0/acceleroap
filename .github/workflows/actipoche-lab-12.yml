@@ -1,0 +1,30 @@
+name: ActiPoche Lab 1.2 - diffusion
+on:
+  push:
+    branches: [codex/acceleroap-v2]
+    paths: ['.github/workflows/actipoche-lab-12.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49094143079
+          name: ActiPoche-Lab-Android
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49094143079
+          name: ActiPoche-Lab-windows
+      - name: Vérifier et publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo '840d9fa1154982092c2aee921d52e1831acf4679e2c72c96cc47b3a8f39f2d85  ActiPoche-Lab.apk' | sha256sum -c -
+          echo '86091f21d4a0f1b34893708ed196a232b4c42b492f27103a8c61de3567649c69  ActiPoche-Lab.exe' | sha256sum -c -
+          gh release create actipoche-lab-1.2.0-test.1 ActiPoche-Lab.apk ActiPoche-Lab.exe --prerelease --latest=false --target 3bea40997cc7d82466fc493d1a83bb82713d7204 --title "ActiPoche Lab 1.2 – préversion" --notes "Nouvelle icône, refonte des cinq onglets Android, du logiciel Windows, du tableau de bord et des bilans APA-S. Version de test indépendante d’AccéléroAP. APK de développement, EXE non signé. Sauvegardez vos données avant toute mise à jour. Aucun changement de méthode de calcul."
