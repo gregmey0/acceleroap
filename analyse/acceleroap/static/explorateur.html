@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AccéléroAP – Explorateur des données</title>
+<title>ActiPoche Lab · Explorateur</title>
 <style>
 :root{--bg:#f6f7f9;--panel:#fff;--line:#e3e6ea;--text:#1f2933;--muted:#66727f;--accent:#2f6f4f;
 --accent-soft:#e7f1ec;--warn:#a04000;--radius:8px}
@@ -64,18 +64,54 @@ border-radius:4px;display:none;white-space:nowrap;z-index:5}
 td.strong{font-weight:650}
 tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f3f7f5}
 @media (max-width:900px){.layout{grid-template-columns:1fr}aside{position:static;max-height:none}.grid2{grid-template-columns:1fr}}
+:root{--accent:#00695f;--accent-soft:#d8f8ef;--bg:#f4f5fb;--text:#161b42;--muted:#505b79;--radius:18px;--line:#dfe3ef}
+body{font-family:"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{align-items:center;background:#161b42;color:#fff;padding:11px 22px;gap:12px}
+header h1{display:flex;align-items:center;font-size:21px;letter-spacing:-.6px}
+header h1 b{color:#31f2c2;font-size:13px;letter-spacing:1px;margin-left:6px}
+header .meta{color:#c6cce2;font-size:12px}header a{color:white;text-underline-offset:4px}
+header>.btn{color:#161b42;background:#31f2c2;font-weight:650}
+dialog::backdrop{background:#121834af}
+aside{padding:18px 20px;max-height:calc(100vh - 72px)}
+aside .filters{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700}
+.filters:before,.summary article:before{content:"";width:8px;height:8px;border-radius:50%;background:#ff830f}
+aside h2{letter-spacing:1.2px;font-size:11px}
+input{accent-color:var(--accent)}
+input[type=date],select,.list,.tablewrap,.count,.btn{border-radius:10px}
+input[type=date],select{max-width:100%;padding:7px 9px;color:var(--text)}
+.chk{padding:4px 0}.minibtn{font-size:13px;font-weight:600}
+.tabs{gap:6px;border:0}.tabs button{border:0;border-radius:9px;padding:9px 12px;font-weight:600}
+.tabs button:hover{background:#e2e7f2}.tabs button.on{background:#161b42;color:white}
+main{padding:20px 24px}.card{padding:22px;box-shadow:0 4px 18px #131b4106}
+th{background:#edf1fa}td,th{padding:9px 10px}.btn{padding:8px 12px}button:focus-visible,a:focus-visible{outline:3px solid #ff830f}
+.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:0 0 15px}
+.summary article{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;position:relative}
+.summary article:first-child{background:#161b42;color:#fff}
+.summary article:first-child b{color:#31f2c2}
+.summary article:before{position:absolute;top:15px;right:15px;background:#009985}
+.summary article:first-child:before{background:#ff830f}
+.summary span{display:block;font-size:13px;font-weight:550;padding-right:10px}
+.summary b{display:block;letter-spacing:-.7px;font-size:clamp(20px,2.1vw,30px);margin-top:5px}
+#toggle{display:none}header strong{font-size:15px}
+@media(max-width:1050px){.summary{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}}
+@media(max-width:900px){aside{max-height:none;display:none}aside.visible{display:block}#toggle{display:block}
+header{gap:9px;padding:10px 14px}header .meta{width:100%;order:4}main{padding:14px}.card{padding:14px}.summary{gap:8px}
+.summary article{padding:12px}.summary article:before{right:9px;top:10px}.tabs{flex-wrap:nowrap;overflow-x:auto}.tabs button{white-space:nowrap}header a{margin-left:0}}
+@media print{aside,.tabs,header button,header a{display:none!important}.layout{display:block}*{print-color-adjust:exact}}
 </style>
 <script>/*__CHARTJS__*/</script>
 <script>/*__STATS__*/</script>
 </head>
 <body>
 <header>
-  <h1>AccéléroAP – Explorateur des données</h1>
+  <h1><svg width="48" height="48" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#161B42"/><path fill="#FFF9F1" d="M44 31 Q48 17 56 26 L77.5 69 C81 77 70 82 66.8 75 L49 39 Z"/><path fill="#31F2C2" d="M20.5 69 L42 27 Q47.7 18.3 56 25.7 L30.7 75 C27 82 16 77.8 20.5 69 Z"/><path fill="#31F2C2" d="M38 61 L72 43.7 C80 39.5 81 46.5 75 48.6 Z"/><path fill="#FF830F" d="M63 26.5 A7.35 7.35 0 1 0 77.7 26.5 A7.35 7.35 0 1 0 63 26.5 Z"/></svg>ActiPoche <b>LAB</b></h1>
+  <button type="button" class="btn" aria-expanded="false" aria-controls="filters" id="toggle">Filtres</button>
   <span class="meta" id="meta"></span>
-  <a id="reports" href="#">Rapports par participant →</a>
+  <a id="reports" href="#">Rapports individuels →</a>
 </header>
 <div class="layout">
-  <aside>
+  <aside id="filters">
+    <div class="filters">Filtres de l’étude</div>
     <h2>Participants</h2>
     <div class="row"><button class="minibtn" data-all="part">Tous</button><button class="minibtn" data-none="part">Aucun</button></div>
     <div class="list" id="f-part"></div>
@@ -89,6 +125,12 @@ tr.clickable{cursor:pointer}tr.clickable:hover td{background:#f3f7f5}
     <div class="count" id="f-count"></div>
   </aside>
   <main>
+    <div class="summary" aria-label="Sélection actuelle" aria-live="polite">
+      <article><span>Participants</span><b id="k-people">—</b></article>
+      <article><span>Journées</span><b id="k-days">—</b></article>
+      <article><span>Port moyen par jour</span><b id="k-wear">—</b></article>
+      <article><span>Journées valides</span><b id="k-valid">—</b></article>
+    </div>
     <div class="tabs" id="tabs">
       <button data-tab="rep" class="on">Répartition du temps</button>
       <button data-tab="jou">Journée</button>
