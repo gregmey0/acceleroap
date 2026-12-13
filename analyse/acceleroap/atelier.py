@@ -122,15 +122,20 @@ def window(root,job,open_path):
     dialog.title("ActiPoche Lab · Atelier de recherche")
     dialog.transient(root)
     dialog.grab_set()
-    body = ttk.Frame(dialog,padding=18)
+    dialog.configure(background="#F4F5FB")
+    top = tk.Frame(dialog,bg="#161B42",padx=18,pady=12)
+    top.pack(fill="x")
+    tk.Label(top,text="ActiPoche",bg="#161B42",fg="white",font=("Segoe UI",15,"bold")).pack(side="left")
+    tk.Label(top,text=" LAB     /     Atelier APA-S",bg="#161B42",fg="#31F2C2",font=("Segoe UI",11,"bold")).pack(side="left")
+    body = ttk.Frame(dialog,padding=14)
     body.pack(fill="both",expand=True)
     def title(s):
-        ttk.Label(body,text=s,font=("Segoe UI",11,"bold")).pack(anchor="w",pady=(10,3))
+        ttk.Label(body,text=s,foreground="#005D54",font=("Segoe UI",11,"bold")).pack(anchor="w",pady=(10,3))
     def note(s):
         ttk.Label(body,text=s,wraplength=570,foreground="#36546a").pack(anchor="w")
     def button(label,command):
-        b=ttk.Button(body,text=label,command=command)
-        b.pack(anchor="w",pady=3)
+        b=ttk.Button(body,text=label,command=command,style="Lab.TButton" if not buttons else "TButton")
+        b.pack(fill="x",pady=3)
         buttons.append(b)
         return b
     buttons=[]
