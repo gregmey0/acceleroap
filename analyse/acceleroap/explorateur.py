@@ -320,6 +320,7 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
     import html as html_lib
     keys = ("participant", "date", "duree_port_min", "duree_enregistree_min",
             "temps_sedentaire_min", "temps_sed_assis_min", "temps_mvpa_min",
+            "temps_leger_min", "temps_modere_min", "temps_vigoureux_min",
             "pas_total", "enmo_moyen_mg", "plus_longue_periode_sed_min",
             "nb_interruptions_sedentarite")
     study = [{k: row[k] for k in keys if k in row} for row in data["jours"]]
