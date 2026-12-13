@@ -12,8 +12,8 @@ android {
         applicationId = "fr.lapec.actipochelab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.1.0-lab"
+        versionCode = 5
+        versionName = "1.2.0-lab"
     }
 
     // Clé de signature de TEST, versionnée pour que chaque nouvelle APK puisse
