@@ -1,0 +1,28 @@
+name: ActiPoche Lab - APK public 1.0.0-lab.1
+on:
+  push:
+    branches: [codex/acceleroap-v2]
+    paths: ['.github/workflows/actipoche-apk-lab-1.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49086095044
+          name: ActiPoche-Lab-Android
+      - name: Vérifier et publier uniquement le binaire Android contrôlé
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          echo '540a585c8b8429e585dad499088fe4c2980a8587542fbcea4ad0a4e2e67dafcd  ActiPoche-Lab.apk' | sha256sum -c -
+          gh release create actipoche-lab-1.0.0-test.1 ActiPoche-Lab.apk --prerelease --latest=false \
+            --target 839b69d6efbb965770456b1131068ed8a5ffc1ad \
+            --title "ActiPoche Lab – Android 1.0.0 (essai 1)" \
+            --notes "Version de test Android à installer à côté d’AccéléroAP. Identifiant fr.lapec.actipochelab. APK signé avec la clé de test du projet. Utiliser un code et un dépôt de test distincts. SHA-256 540a585c8b8429e585dad499088fe4c2980a8587542fbcea4ad0a4e2e67dafcd."
+          gh release view actipoche-lab-1.0.0-test.1 --json assets --jq '.assets[].url'
