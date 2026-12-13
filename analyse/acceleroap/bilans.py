@@ -9,6 +9,7 @@ import pandas as pd
 import numpy as np
 from .modeles import METRICS, csv
 
+BRAND = '<svg width="48" height="48" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#161B42"/><path fill="#FFF9F1" d="M44 31 Q48 17 56 26 L77.5 69 C81 77 70 82 66.8 75 L49 39 Z"/><path fill="#31F2C2" d="M20.5 69 L42 27 Q47.7 18.3 56 25.7 L30.7 75 C27 82 16 77.8 20.5 69 Z"/><path fill="#31F2C2" d="M38 61 L72 43.7 C80 39.5 81 46.5 75 48.6 Z"/><path fill="#FF830F" d="M63 26.5 A7.35 7.35 0 1 0 77.7 26.5 A7.35 7.35 0 1 0 63 26.5 Z"/></svg>'
 STYLE = """<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 body{background:#edf3f4;color:#163448;font:16px/1.5 system-ui;margin:0}
@@ -22,6 +23,20 @@ button{float:right;padding:10px 14px;background:#133848;color:white;border:0;bor
 .bar{background:#edf3f5;border-radius:5px;height:12px}.bar i{display:block;height:100%;background:#08786f;border-radius:5px}
 aside{background:#f2f6fa;padding:14px;border-left:4px solid #315779}
 @media print{body{background:white;font-size:12px;print-color-adjust:exact}main{margin:0;padding:0}button{display:none}h2{break-after:avoid}}
+body{background:#f4f5fb;color:#161b42;font-family:"Segoe UI",system-ui,sans-serif}
+main{border-radius:24px;padding:32px;box-shadow:0 10px 40px #161b4208}
+main>header{display:flex;align-items:center;gap:12px;background:#161b42;border-radius:16px;padding:12px 18px;margin-bottom:24px;flex-wrap:wrap}
+main>header strong{color:#31f2c2;letter-spacing:1.2px;font-size:13px}
+main>header button{margin-left:auto;background:#31f2c2;color:#161b42;font-weight:bold;border-radius:9px;cursor:pointer}
+h1{letter-spacing:-.8px}h2{display:flex;align-items:center;gap:10px;line-height:1.25}
+h2:before{content:"";width:9px;height:9px;flex:none;border-radius:50%;background:#ff830f}
+.cards div{display:flex;flex-direction:column;justify-content:center;min-width:135px;border-radius:16px;background:#e9ecfa;padding:18px}
+.cards div:first-child{background:#161b42;color:#fff}.cards div:first-child b{color:#31f2c2}
+.cards div:last-child{background:#def8f0}.cards b{font-size:27px;font-variant-numeric:tabular-nums}.cards br{display:none}
+aside{border-left-color:#ff830f;border-radius:0 12px 12px 0;background:#fff3e5}
+a:hover{background:#e8faf6}a{text-decoration:none}
+@media(max-width:600px){main{margin:0;padding:16px}.cards div{min-width:110px}.row{grid-template-columns:90px 1fr 66px}main>header button{margin:0}h1{font-size:25px}}
+@media print{main{box-shadow:none;padding:0;border-radius:0;margin:0}main>header{padding:4px 12px;margin:0 0 12px}.cards div{padding:12px}h2{margin-top:15px}.row{margin:4px 0}}
 </style>"""
 
 
@@ -47,7 +62,7 @@ def reports(days, folder, demo=False):
         name = "bilan-" + hashlib.sha256(str(pid).encode()).hexdigest()[:20] + ".html"
         v = d[valid(d)]
         page = [f'<!doctype html><html lang="fr"><title>Bilan {code}</title>{STYLE}<main>',
-                f'<button onclick="print()">Imprimer / PDF</button><strong>{badge}</strong>',
+                f'<header>{BRAND}<strong>{badge}</strong><button onclick="print()">Imprimer / PDF</button></header>',
                 f'<h1>Mon activité au quotidien</h1>Code {code} · Du {escape(str(d.date.min()))} au {escape(str(d.date.max()))}',
                 f'<p><b>{len(v)} sur {len(d)}</b> journées enregistrées retenues pour les moyennes.</p>']
         if not v.empty:
@@ -75,7 +90,7 @@ def reports(days, folder, demo=False):
         page.append("<h2>À discuter lors de ma prochaine séance</h2><p>Quels moments de la journée sont les plus faciles pour bouger ? Quand le téléphone est-il resté posé ?</p><small>Ces estimations dépendent du port et de la position du téléphone. Une période sans mesure ne signifie pas une absence d’activité. Bilan à interpréter avec le professionnel APA. Aucun diagnostic médical.</small></main></html>")
         (folder/name).write_text("".join(page),encoding="utf-8")
         links.append(f'<a href="{name}">{code} · {len(v)} / {len(d)} jours retenus</a>')
-    (folder/"index.html").write_text(f'<!doctype html><html lang="fr"><title>Bilans APA-S</title>{STYLE}<main><strong>{badge}</strong><h1>Bilans individuels</h1>Ouvrir un bilan pour l’imprimer ou le conserver en PDF. Partager uniquement le document individuel après vérification.'+"".join(links)+"</main></html>",encoding="utf-8")
+    (folder/"index.html").write_text(f'<!doctype html><html lang="fr"><title>Bilans APA-S</title>{STYLE}<main><header>{BRAND}<strong>{badge}</strong></header><h1>Bilans individuels</h1>Ouvrir un bilan pour l’imprimer ou le conserver en PDF. Partager uniquement le document individuel après vérification.'+"".join(links)+"</main></html>",encoding="utf-8")
 
 
 def figure(data, metric, folder, grouped=False):
