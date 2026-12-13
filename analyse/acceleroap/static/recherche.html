@@ -1,8 +1,8 @@
-<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AccéléroAP | Recherche et validation</title>
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ActiPoche Lab | Recherche et validation</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f6f7;color:#153447;font:15px/1.5 system-ui}main,header>div{max-width:1140px;margin:auto;padding:22px}header{background:#102e41;color:white}header>div,.row,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}strong{font-size:21px}strong span{color:#61dfc7}header small{margin-right:auto;letter-spacing:2px}button,.btn,select,input{font:inherit;border:1px solid #c8d6db;border-radius:8px;background:white;color:#163947;padding:9px 13px;cursor:pointer}button:hover,.btn:hover{border-color:#00ac96;box-shadow:0 0 0 2px #43cbba50}.btn{background:#62e1c4;border-color:transparent;font-weight:650}h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1px;margin:12px 0 4px}p{margin:5px 0 14px;color:#496473}h2{font-size:18px;margin:0 0 10px}.panel,article{background:white;border:1px solid #dae4e7;border-radius:14px;padding:20px;margin-top:16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}article b{display:block;font-size:30px;font-weight:650;letter-spacing:-1px}article:first-child{background:#105e60;color:white}small,label{font-size:13px;font-weight:550}select,input{display:block;margin-top:5px;max-width:100%}input{width:85px}[hidden]{display:none!important}#source{color:#895113;background:#ffedc8;border-radius:6px;padding:5px 10px;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}td,th{text-align:right;border-bottom:1px solid #e6edef;padding:11px 9px}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#526c7c}tr.on{background:#e2f6f1}i{display:inline-block;height:12px;border-radius:4px;background:#15877f}em{display:inline-block;width:110px;text-align:left;background:#e6edef;margin-right:10px;height:12px;border-radius:4px;line-height:0}.scroll{overflow:auto}#note{padding:14px;border-left:4px solid #188c83;background:#eff8f6;margin:14px 0 0}#error{color:#ad3718;font-weight:600}summary{cursor:pointer;font-weight:600}nav{margin:18px 0}#log{max-height:430px}footer{font-size:13px;color:#536976}@media print{header button,.btn,nav,details,#settings{display:none}.panel,article{break-inside:avoid;padding:10px}main{padding:0}td,th{padding:6px;font-size:11px}em{display:none}.grid{grid-template-columns:repeat(4,1fr)}article b{font-size:20px}*{print-color-adjust:exact}}
 </style>
-<header><div><strong>Accéléro<span>AP</span></strong><small>RECHERCHE &nbsp; / &nbsp; 01</small><button id="demo">Démo</button><button id="open" class="btn">Importer un CSV ↓</button><input type=file hidden style="display:none" id="file" accept=".csv,.txt"></div></header>
+<header><div><strong>ActiPoche <span>Lab</span></strong><small>RECHERCHE &nbsp; / &nbsp; 01</small><button id="demo">Démo</button><button id="open" class="btn">Ouvrir mon analyse</button><input type=file hidden style="display:none" id="file" accept=".html,.htm,.csv,.txt"></div></header>
 <main><div class="row"><button id="qtab" class="btn">Qualité du port</button><button id="vtab">Validation terrain</button><button hidden id="restore">Recharger l’étude</button></div>
 <section id="validation" hidden>
 <h1>Accord avec une référence</h1>
@@ -14,7 +14,11 @@
 <p>Les limites d’accord descriptives correspondent au biais ± 1,96 écart-type des écarts individuels. Elles supposent des écarts approximativement normaux, sans tendance ni forte variation de dispersion. L’ICC(A,1) mesure l’accord absolu entre les deux méthodes sur ces moyennes. Une valeur négative reste affichée. Un tiret indique un calcul indéfini.</p>
 <p>Ce module ne synchronise pas les appareils et ne décide pas de la validité d’une méthode. Définissez la tolérance pertinente avant de comparer. Les petits échantillons donnent des limites instables. Le graphique ne fournit aucun intervalle de confiance.</p></details>
 </section><div id="quality"><div class="row"><span id="source"></span><small>Hors ligne · Aucun envoi de données</small></div>
-<h1>Qualité des journées de mesure</h1><p>Chargez <b>synthese_jours.csv</b> issu de l’analyse ponctuelle ou un tableau journalier équivalent. Chaque participant compte autant dans la moyenne.</p>
+<h1>Qualité des journées de mesure</h1><p>Ouvrez <b>explorateur.html</b> ou <b>synthese_jours.csv</b> de votre analyse AccéléroAP. Chaque participant compte autant dans la moyenne.</p>
+<details class="panel"><summary>Mes fichiers sont sur Nextcloud. Comment les retrouver ?</summary>
+<p>Ce tableau fonctionne hors ligne. Il ne consulte pas votre compte. Si vous avez déjà analysé les archives, cliquez sur « Ouvrir mon analyse » et sélectionnez explorateur.html dans le dossier des résultats. Toutes les journées de ce fichier seront chargées, sans les filtres de l’explorateur.</p>
+<p>Pour de nouvelles archives ZIP, ouvrez le logiciel Windows AccéléroAP ou ActiPoche Lab. Choisissez la source Nextcloud et utilisez l’adresse WebDAV du dossier contenant les ZIP avec votre identifiant et votre mot de passe d’application. Le lien de dépôt du téléphone sert uniquement à envoyer les fichiers.</p>
+<p>Choisissez une sortie de test séparée, lancez l’analyse puis ouvrez le nouveau fichier explorateur.html ici. Autre possibilité, synchronisez les ZIP sur l’ordinateur et choisissez ce dossier comme source dans le logiciel Windows.</p></details><p></p>
 <div id="error" role="alert"></div>
 <div class="panel row" id="settings"><label>Indicateur<select id="metric"></select></label><label>Port minimum (h)<select id="hours"></select></label><label>Jours minimum<input id="days" type=number min=1 max=999 value=1></label><label>Port / durée prévue (%)<input id="pct" type=number min=0 max=100 value=0></label><label>Durée prévue (h)<input id="target" type=number min=0.1 max=24 step=0.1 value=8></label></div>
 <div id="cards" class="grid"></div>
@@ -28,7 +32,7 @@
 <p>Contrôles communs : code, date, doublons, port entre 0 et 1 440 min (zéro exclu), cohérence avec la durée enregistrée si renseignée, indicateur disponible et plausible. Le temps de faible activité est temps_sedentaire_min divisé par le port. Le temps assis à faible activité utilise temps_sed_assis_min et suppose une posture estimable. Aucun seuil d’intensité n’est recalculé. La posture déduite du téléphone reste à valider.</p>
 <p>La durée prévue est une hypothèse uniforme sur tous les jours. À 0 %, ce filtre est désactivé. Pour des horaires variables, laisser 0 %. Les heures de travail doivent déjà être délimitées en amont. Les jours absents du fichier ne peuvent pas être comptés. Le champ jour_valide d’origine est ignoré pour pouvoir tester des règles différentes.</p>
 <p>Moyenne arithmétique des valeurs journalières par personne, puis moyenne des personnes. La colonne commune conserve les personnes éligibles à 8 h et recalcule leur moyenne avec les jours de chaque scénario. L’écart compare les mêmes personnes au scénario 4 h. Les chiffres sont descriptifs. Fixez la règle principale avant l’analyse et documentez les variantes.</p></details>
-</div><footer>AccéléroAP · Module expérimental 2.0 · Les exports contiennent les codes des participants. Conservez-les dans un espace protégé.</footer></main>
+</div><footer>ActiPoche Lab · Module expérimental 2.0 · Les exports contiennent les codes des participants. Conservez-les dans un espace protégé.</footer></main>
 <script>
 const $=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt=x=>Number.isFinite(x)?x.toLocaleString('fr-FR',{maximumFractionDigits:2}):'—',mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null
 const metrics=[['temps_sedentaire_min','Faible activité ENMO','%',100],['temps_sed_assis_min','Assis à faible activité','%',100],['temps_mvpa_min','Activité modérée à vigoureuse','%',100],['pas_total','Pas par heure de port','pas/h',60],['enmo_moyen_mg','ENMO moyen','mg',0],['plus_longue_periode_sed_min','Plus longue période de faible activité','min',0],['nb_interruptions_sedentarite','Interruptions par heure de port','/h',60]]
@@ -82,13 +86,13 @@ $('flow').innerHTML=table(['Décision à '+h+' h','Lignes','Part du fichier'],re
 let meta=['source','variable','unite','jours_min','couverture_pct','duree_prevue_h','port_min_h'],base=[source,m[0],unit,min,p,t]
 files={save:[[...meta,'participants','jours','moyenne','n_commun','moyenne_commune','ecart_commun_vs_4h'],...ss.map(r=>[...base,r.h,r.values.size,r.days,r.avg,common.length,r.same,r.delta])],audit:[[...meta,'participant','date','port_min','brut','valeur','decision'],...log.map((r,i)=>[...base,h,r.id,r.d,data[i].duree_port_min,data[i][m[0]],r.status>=4?r.y:null,reasons[r.status]])],people:[[...meta,'participant','jours','moyenne','commun'],...ss.flatMap(r=>{let count=new Map();for(let x of r.log)if(x.status===7)count.set(x.id,(count.get(x.id)||0)+1);return [...r.values].map(([id,y])=>[...base,r.h,id,count.get(id),y,+ss[4].values.has(id)])})]}}
 function csv(rows){return rows.map(r=>r.map(x=>{let v=typeof x==='number'?String(x).replace('.',','):String(x??'').replace(/^(?=\s*[=+@-])/,"'");return '"'+v.replaceAll('"','""')+'"'}).join(';')).join('\r\n')}
-function download(rows,name){if(!rows)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv(rows)],{type:'text/csv;charset=utf-8'}));a.download='AcceleroAP_'+name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function download(rows,name){if(!rows)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv(rows)],{type:'text/csv;charset=utf-8'}));a.download='ActiPocheLab_'+name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 $('hours').innerHTML=thresholds.map(h=>'<option>'+h+'</option>').join('')
 $('settings').onchange=render;$('find').oninput=drawLog
 $('demo').onclick=()=>load(csv(demo()),'DÉMONSTRATION · données simulées')
 $('example').onclick=()=>download(demo(),'exemple')
 $('open').onclick=()=>$('file').click()
-$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{load(await f.text(),f.name)}catch(err){$('error').textContent='Import refusé. '+err.message+' Les résultats précédents restent affichés.'}e.target.value=''}
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{const raw=await f.text();load(/\.html?$/i.test(f.name)?fromExplorer(raw):raw,f.name)}catch(err){$('error').textContent='Import refusé. '+err.message+' Les résultats précédents restent affichés.'}e.target.value=''}
 for(let [id,name] of Object.entries({save:'scenarios',people:'participants',audit:'journal'}))$(id).onclick=()=>download(files?.[id],name)
 
 function agreement(rows){
@@ -182,11 +186,22 @@ $('vfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{validat
 $('vexport').onclick=()=>{if(results)download(results,'accord');else $('verror').textContent='Chargez un fichier de paires.'}
 function tab(v){$('quality').hidden=v;$('validation').hidden=!v;$('qtab').className=v?'':'btn';$('vtab').className=v?'btn':'';for(let id of ['demo','open'])$(id).hidden=v}
 $('vtab').onclick=()=>tab(true);$('qtab').onclick=()=>tab(false)
+function fromExplorer(raw){
+ // Lecture du JSON uniquement. Aucun script du fichier choisi n’est exécuté.
+ const found=raw.match(/<script\s*>\s*const\s+DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/i)
+ if(!found)throw Error('Choisissez le fichier explorateur.html généré par AccéléroAP.')
+ const rows=JSON.parse(found[1]).jours
+ if(!Array.isArray(rows)||!rows.length)throw Error('Aucune journée dans cet explorateur.')
+ return studyCSV(rows)
+}
+function studyCSV(rows){
+ const headers=['participant','date','duree_port_min','duree_enregistree_min',...metrics.map(m=>m[0])].filter(k=>rows.some(r=>k in r))
+ return csv([headers,...rows.map(r=>headers.map(k=>r[k]))])
+}
 const embedded=/*__STUDY__*/null
 if(embedded?.length){
- const headers=['participant','date','duree_port_min','duree_enregistree_min',...metrics.map(m=>m[0])].filter(k=>embedded.some(r=>k in r))
  $('restore').hidden=false
- $('restore').onclick=()=>{tab(false);try{load(csv([headers,...embedded.map(r=>headers.map(k=>r[k]))]),'Étude · toutes les journées avant filtres')}catch(err){$('error').textContent=err.message}}
+ $('restore').onclick=()=>{tab(false);try{load(studyCSV(embedded),'Étude · toutes les journées avant filtres')}catch(err){$('error').textContent=err.message}}
  $('restore').onclick()
 }else $('demo').onclick()
 
