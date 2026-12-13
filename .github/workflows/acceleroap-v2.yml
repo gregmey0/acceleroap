@@ -59,10 +59,14 @@ jobs:
           python-version: "3.12"
       - name: Installer les dépendances
         run: pip install -r requirements.txt pyinstaller tzdata
+      - name: Générer les icônes Windows
+        run: |
+          npm install --no-save --ignore-scripts @resvg/resvg-js@2.6.2
+          node build-icons.cjs
       - name: Construire ActiPoche-Lab.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
-          --name ActiPoche-Lab
+          --name ActiPoche-Lab --icon acceleroap/static/actipoche.ico
           --add-data "acceleroap/config_defaut.toml;acceleroap"
           --add-data "acceleroap/static;acceleroap/static"
           --collect-data tzdata
