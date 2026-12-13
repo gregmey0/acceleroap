@@ -9,7 +9,7 @@
   var VAR = {}; VARS.forEach(function (v) { VAR[v.k] = v; });
   var INFO = {}; D.participants.forEach(function (p) { INFO[p.participant] = p; });
   var PARTS = Array.from(new Set(DAYS.map(function (d) { return d.participant; }))).sort();
-  var PALETTE = ["#2f6f4f", "#3b6ea8", "#c05a2b", "#7a4f9a", "#b8860b", "#2a8c8c", "#a83b5b", "#5c6b2f",
+  var PALETTE = ["#007769", "#4954A6", "#c05a2b", "#7a4f9a", "#b8860b", "#2a8c8c", "#a83b5b", "#5c6b2f",
     "#4a4a8a", "#8c5a2a", "#1f7a99", "#9a3f8c"];
   var CATS = [
     { k: "assis", label: "Assis (sédentaire)", color: "#4f5d75" },
@@ -80,7 +80,7 @@
     return Math.min(hi, top * 2) * 1.05 || undefined;
   }
   Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
-  Chart.defaults.color = "#1f2933";
+  Chart.defaults.color = "#161b42";
 
   // ------------------------------------------------------------------ sélection
   function partAllowed(p) {
@@ -340,7 +340,7 @@
       err: stats.map(function (s) { return s.n > 1 ? [s.lo, s.hi] : null; }),
       backgroundColor: labels.map(function (_, i) { return PALETTE[i % PALETTE.length] + "55"; }),
       borderColor: labels.map(function (_, i) { return PALETTE[i % PALETTE.length]; }), borderWidth: 1.5 }];
-    ds.push({ type: "scatter", label: "Participants", data: points, backgroundColor: "#1f2933", pointRadius: 3 });
+    ds.push({ type: "scatter", label: "Participants", data: points, backgroundColor: "#161b42", pointRadius: 3 });
     charts.cmp = new Chart($("cmp-chart"), {
       data: { labels: labels, datasets: ds },
       options: { responsive: true, maintainAspectRatio: false, animation: false,
@@ -489,7 +489,7 @@
     var top = srt[Math.floor(srt.length * 0.995)] || 100;
     emax = top > 200 ? Math.ceil(top / 100) * 100 : Math.max(100, Math.ceil(top / 50) * 50);
     var smax = Math.max(60, Math.ceil(Math.max.apply(null, Array.prototype.slice.call(m.steps)) / 20) * 20);
-    ctx.font = "11px system-ui"; ctx.fillStyle = "#1f2933"; ctx.textBaseline = "middle";
+    ctx.font = "11px system-ui"; ctx.fillStyle = "#161b42"; ctx.textBaseline = "middle";
     ctx.fillText("intensité", 4, yR1 + 8); if (hasPost) ctx.fillText("posture", 4, yR2 + 8);
     // grilles et axes
     ctx.strokeStyle = "#e3e6ea"; ctx.lineWidth = 1; ctx.textAlign = "right";
@@ -502,7 +502,7 @@
       if (c !== 255) { ctx.fillStyle = DAYCOL[c]; ctx.fillRect(x, yR1, w, 16); }
       if (hasPost && m.post[i] !== 255) { ctx.fillStyle = m.post[i] === 1 ? "#4f5d75" : (c === 0 ? "#b8a9d9" : "#7fb77e"); ctx.fillRect(x, yR2, w, 16); }
       if (c !== 255 && m.enmo[i] > 0) { var hh = Math.min(hE, hE * m.enmo[i] / emax); ctx.fillStyle = c === 6 ? "#cccccc" : DAYCOL[c]; ctx.fillRect(x, y0 + hE - hh, w, hh); }
-      if (m.steps[i] > 0) { var hs = hS * m.steps[i] / smax; ctx.fillStyle = "#2f6f4f"; ctx.fillRect(x, y1 + hS - hs, w, hs); }
+      if (m.steps[i] > 0) { var hs = hS * m.steps[i] / smax; ctx.fillStyle = "#007769"; ctx.fillRect(x, y1 + hS - hs, w, hs); }
     }
     // seuils
     var th = D.seuils || {}; ctx.setLineDash([4, 3]); ctx.strokeStyle = "#66727f"; ctx.textAlign = "left";
@@ -512,7 +512,7 @@
     });
     ctx.setLineDash([]);
     // heures
-    ctx.fillStyle = "#1f2933"; ctx.textAlign = "center"; var step = m.n > 720 ? 120 : 60;
+    ctx.fillStyle = "#161b42"; ctx.textAlign = "center"; var step = m.n > 720 ? 120 : 60;
     for (var mm = Math.ceil(m.s / step) * step; mm <= m.s + m.n; mm += step) {
       var xx = L + (mm - m.s) * bw; ctx.strokeStyle = "#c9ced4"; ctx.beginPath(); ctx.moveTo(xx, y1 + hS); ctx.lineTo(xx, y1 + hS + 4); ctx.stroke();
       ctx.fillText(Math.floor(mm / 60) + " h", xx, y1 + hS + 12);
@@ -635,7 +635,7 @@
     } else {
       var meanVals = H.map(function (_, i) { return Stats.mean(perPart.map(function (pp) { return pp.vals[i]; })); });
       var err = H.map(function (_, i) { var s = Stats.describe(perPart.map(function (pp) { return pp.vals[i]; })); return s.n > 1 ? [s.lo, s.hi] : null; });
-      datasets = [{ type: "bar", label: info.label, data: meanVals, err: err, backgroundColor: "#2f6f4f99", borderColor: "#2f6f4f", borderWidth: 1 }];
+      datasets = [{ type: "bar", label: info.label, data: meanVals, err: err, backgroundColor: "#00776999", borderColor: "#007769", borderWidth: 1 }];
     }
     charts.hor = new Chart($("hor-chart"), {
       type: mode === "part" ? "line" : "bar",
@@ -710,10 +710,20 @@
 
   // ------------------------------------------------------------------ rendu
   function activeTab() { var b = document.querySelector(".tabs button.on"); return b ? b.dataset.tab : "rep"; }
+  $("toggle").addEventListener("click", function(){
+    var visible = $("filters").classList.toggle("visible");
+    $("toggle").setAttribute("aria-expanded",String(visible));
+  });
   function render() {
     var days = selectedDays();
     var nP = new Set(days.map(function (d) { return d.participant; })).size;
     var excluded = DAYS.filter(function (d) { return partAllowed(d.participant) && d.jour_valide === false; }).length;
+    $("k-people").textContent = nP;
+    $("k-days").textContent = days.length;
+    var worn = days.map(function(d){return d.duree_port_min;}).filter(Number.isFinite);
+    var avg = worn.length ? Math.round(worn.reduce(function(a,b){return a+b;},0)/worn.length) : null;
+    $("k-wear").textContent = avg === null ? "—" : Math.floor(avg/60)+" h "+String(avg%60).padStart(2,"0");
+    $("k-valid").textContent = days.length ? days.filter(function(d){return d.jour_valide;}).length+" / "+days.length : "—";
     $("f-count").textContent = nP + " participant(s) · " + days.length + " jour(s) sélectionné(s)" + (state.valid && excluded ? " · " + excluded + " jour(s) non valide(s) exclu(s)" : "");
     var t = activeTab();
     if (t === "rep") renderRep(days); else if (t === "jou") renderJou(days); else if (t === "var") renderVar(days);
