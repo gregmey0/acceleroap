@@ -1,4 +1,4 @@
-name: AcceleroAP V2 - tests et binaires
+name: ActiPoche Lab - tests et binaires
 on:
   push:
     branches: [codex/acceleroap-v2]
@@ -24,10 +24,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ActiPoche-Lab.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: AcceleroAP-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ActiPoche-Lab-Android
+          path: android/ActiPoche-Lab.apk
   verification:
     runs-on: ubuntu-latest
     defaults:
@@ -58,10 +59,10 @@ jobs:
           python-version: "3.12"
       - name: Installer les dépendances
         run: pip install -r requirements.txt pyinstaller tzdata
-      - name: Construire AcceleroAP-Analyse.exe
+      - name: Construire ActiPoche-Lab.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed
-          --name AcceleroAP-Analyse
+          --name ActiPoche-Lab
           --add-data "acceleroap/config_defaut.toml;acceleroap"
           --add-data "acceleroap/static;acceleroap/static"
           --collect-data tzdata
@@ -69,13 +70,13 @@ jobs:
       - name: Vérifier l'exécutable (analyse de données simulées, puis ouverture de la fenêtre)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\AcceleroAP-Analyse.exe" -ArgumentList "--test-auto", "$env:RUNNER_TEMP\test_auto.log" -Wait -PassThru
+          $p = Start-Process -FilePath "dist\ActiPoche-Lab.exe" -ArgumentList "--test-auto", "$env:RUNNER_TEMP\test_auto.log" -Wait -PassThru
           Get-Content "$env:RUNNER_TEMP\test_auto.log"
           if ($p.ExitCode -ne 0) { throw "Analyse de contrôle en échec" }
-          $p = Start-Process -FilePath "dist\AcceleroAP-Analyse.exe" -ArgumentList "--test-gui", "$env:RUNNER_TEMP\test_gui.log" -Wait -PassThru
+          $p = Start-Process -FilePath "dist\ActiPoche-Lab.exe" -ArgumentList "--test-gui", "$env:RUNNER_TEMP\test_gui.log" -Wait -PassThru
           Get-Content "$env:RUNNER_TEMP\test_gui.log"
           if ($p.ExitCode -ne 0) { throw "Ouverture de la fenêtre en échec" }
       - uses: actions/upload-artifact@v4
         with:
-          name: AcceleroAP-Analyse-windows
-          path: analyse/dist/AcceleroAP-Analyse.exe
+          name: ActiPoche-Lab-windows
+          path: analyse/dist/ActiPoche-Lab.exe
