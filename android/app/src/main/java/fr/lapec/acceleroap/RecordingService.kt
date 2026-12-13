@@ -61,6 +61,9 @@ class RecordingService : Service(), SensorEventListener {
     private var testMode = false
     private var resumedSession = false
     private var sessionStart = 0L
+    private var deadline = 0L
+    private var closing = false
+    private var deadlinePosted = false
     private var clockOffset = 0L
     private var clockChecked = false
     private var lastHw = -1.0
@@ -85,6 +88,7 @@ class RecordingService : Service(), SensorEventListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (closing) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_STOP -> {
                 stopRecording()
@@ -104,12 +108,13 @@ class RecordingService : Service(), SensorEventListener {
             ACTION_START_TEST -> if (!running) {
                 startRecording(resumed = false, test = true, minutes = intent.getIntExtra(EXTRA_MINUTES, 30))
             }
-            else -> if (!running) startRecording(resumed = intent == null, test = false, minutes = 0)
+            else -> if (!running) startRecording(resumed = intent == null, test = false, minutes = 0,
+                hours = intent?.getIntExtra(EXTRA_HOURS, 0) ?: 0)
         }
         return START_STICKY
     }
 
-    private fun startRecording(resumed: Boolean, test: Boolean, minutes: Int) {
+    private fun startRecording(resumed: Boolean, test: Boolean, minutes: Int, hours: Int = 0) {
         prefs = Prefs(this)
         storage = Storage(this)
         zone = ZoneId.systemDefault()
@@ -140,9 +145,10 @@ class RecordingService : Service(), SensorEventListener {
                 prefs.recordingUntil = now + minutes.coerceIn(1, 120) * 60_000L
             } else {
                 prefs.testMode = false
-                prefs.recordingUntil = now + prefs.maxHours * 3_600_000L
+                prefs.recordingUntil = SessionDuration.deadline(now, hours.takeIf { it in 1..24 } ?: prefs.maxHours)
             }
         }
+        deadline = prefs.recordingUntil
         testMode = isTest
         resumedSession = resumed
         try {
@@ -242,7 +248,7 @@ class RecordingService : Service(), SensorEventListener {
         LiveState.until.value = prefs.recordingUntil
         LiveState.error.value = ""
         mainHandler.removeCallbacks(autoStop)
-        mainHandler.postDelayed(autoStop, prefs.recordingUntil - now)
+        mainHandler.postDelayed(autoStop, (deadline - System.currentTimeMillis()).coerceAtLeast(0L))
         h.postDelayed(periodicCheck, CHECK_MS)
         Watchdog.schedule(this)
     }
@@ -252,6 +258,7 @@ class RecordingService : Service(), SensorEventListener {
         if (testMode) return
         val now = endMs ?: System.currentTimeMillis()
         val extra = JSONObject().apply {
+            put("fin_prevue_ms", deadline)
             put("reprise_apres_fermeture", resumedSession)
             startStatus?.let { put("etat_telephone", it) }
             coverage?.let { put("fiabilite", it.json(now)) }
@@ -272,6 +279,10 @@ class RecordingService : Service(), SensorEventListener {
     private fun check() {
         if (!running) return
         val now = System.currentTimeMillis()
+        if (SessionDuration.expired(now, deadline)) {
+            mainHandler.post(autoStop)
+            return
+        }
         val sm = sensorManager
         val acc = accSensor
         if (sm != null && acc != null && now - lastSampleWall > STALL_MS && !flushPending) {
@@ -326,6 +337,13 @@ class RecordingService : Service(), SensorEventListener {
             clockChecked = true
         }
         val t = clockOffset + e.timestamp / 1_000_000L
+        if (SessionDuration.expired(t, deadline)) {
+            if (!deadlinePosted) {
+                deadlinePosted = true
+                mainHandler.post(autoStop)
+            }
+            return
+        }
         when (e.sensor.type) {
             Sensor.TYPE_ACCELEROMETER -> {
                 lastSampleWall = System.currentTimeMillis()
@@ -380,6 +398,8 @@ class RecordingService : Service(), SensorEventListener {
     }
 
     private fun stopRecording() {
+        if (closing) return
+        closing = true
         mainHandler.removeCallbacks(autoStop)
         Watchdog.cancel(this)
         if (!running) {
@@ -392,7 +412,7 @@ class RecordingService : Service(), SensorEventListener {
         val h = handler
         h?.removeCallbacks(periodicCheck)
         val finish = Runnable {
-            val end = System.currentTimeMillis()
+            val end = minOf(System.currentTimeMillis(), deadline)
             if (testMode) {
                 coverage?.let { storeTestResult(it, minOf(end, prefs.recordingUntil.takeIf { u -> u > 0 } ?: end), testRestarts) }
             } else {
@@ -476,7 +496,7 @@ class RecordingService : Service(), SensorEventListener {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (test) "Test de fiabilité en cours" else "Enregistrement de l'activité en cours")
-            .setContentText(if (test) "Téléphone en poche, écran éteint, sans y toucher." else "Gardez le téléphone sur vous.")
+            .setContentText(if (test) "Téléphone en poche, écran éteint, sans y toucher." else "Fin prévue le " + java.time.format.DateTimeFormatter.ofPattern("dd/MM 'à' HH:mm").withZone(ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(prefs.recordingUntil)))
             .setWhen(since)
             .setUsesChronometer(true)
             .setOngoing(true)
@@ -491,6 +511,7 @@ class RecordingService : Service(), SensorEventListener {
         const val ACTION_START_TEST = "fr.lapec.acceleroap.START_TEST"
         const val ACTION_STOP = "fr.lapec.acceleroap.STOP"
         const val ACTION_CHECK = "fr.lapec.acceleroap.CHECK"
+        const val EXTRA_HOURS = "session_hours"
         const val EXTRA_MINUTES = "minutes"
         const val CHANNEL = "enregistrement"
         const val NOTIF_ID = 1
@@ -500,9 +521,9 @@ class RecordingService : Service(), SensorEventListener {
         const val STALL_MS = 60_000L
         const val SESSION_WRITE_MS = 5 * 60_000L
 
-        fun start(ctx: Context) {
+        fun start(ctx: Context, hours: Int = Prefs(ctx).maxHours) {
             ContextCompat.startForegroundService(ctx,
-                Intent(ctx, RecordingService::class.java).setAction(ACTION_START))
+                Intent(ctx, RecordingService::class.java).setAction(ACTION_START).putExtra(EXTRA_HOURS, hours))
         }
 
         fun startTest(ctx: Context, minutes: Int) {
