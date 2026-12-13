@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -301,7 +302,9 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
     val testRunning by LiveState.testMode.collectAsState()
     val hourCoverage by LiveState.lastHourCoverage.collectAsState()
     val relaunches by LiveState.sensorRelaunches.collectAsState()
-    var askBattery by remember { mutableStateOf(false) }
+    var askBattery by rememberSaveable { mutableStateOf(false) }
+    var duration by rememberSaveable(recording, prefs.maxHours) { mutableStateOf(prefs.maxHours.toString()) }
+    val sessionHours = SessionDuration.parse(duration)
     val since by LiveState.since.collectAsState()
     val until by LiveState.until.collectAsState()
     val liveToday by LiveState.today.collectAsState()
@@ -333,7 +336,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                     }
                 } else if (recording) {
                     SectionLabel("Mesure active depuis ${hhmm(since)}")
-                    Text("Arrêt automatique à ${hhmm(until)}", style = MaterialTheme.typography.bodySmall)
+                    Text("Arrêt automatique le ${Instant.ofEpochMilli(until).atZone(ZoneId.systemDefault()).format(DDMM_HHMM)}", style = MaterialTheme.typography.bodySmall)
                     val refresh = ticker(5000)
                     val now = remember(refresh, lastSample) { System.currentTimeMillis() }
                     val received = lastSample >= since && lastSample > 0L
@@ -392,14 +395,34 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    Text("Lancez l'enregistrement en arrivant au travail ; il s'arrête tout seul après " +
-                        "${prefs.maxHours} h.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = duration,
+                        onValueChange = { v -> if (v.length <= 2 && v.all { it in '0'..'9' }) duration = v },
+                        label = { Text("Durée de cette séance (h)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = sessionHours == null,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (sessionHours == null) {
+                        Text("Saisissez un nombre entier de 1 à 24.", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        val tick = ticker(10000)
+                        val preview = remember(tick, sessionHours) {
+                            SessionDuration.deadline(System.currentTimeMillis(), sessionHours)
+                        }
+                        Text("Fin prévue le ${Instant.ofEpochMilli(preview).atZone(ZoneId.systemDefault()).format(DDMM_HHMM)}",
+                            fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("Vous pouvez arrêter plus tôt. La prochaine séance proposera à nouveau ${prefs.maxHours} h.",
+                        style = MaterialTheme.typography.bodySmall)
                     Button(
+                        enabled = sessionHours != null,
                         onClick = {
                             when {
                                 prefs.participant.isBlank() -> askId = true
                                 !DeviceCheck.ignoringBatteryOptimizations(ctx) -> askBattery = true
-                                else -> RecordingService.start(ctx)
+                                else -> sessionHours?.let { RecordingService.start(ctx, it) }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -457,7 +480,7 @@ fun TodayScreen(prefs: Prefs, storage: Storage, onOpenReliability: () -> Unit) {
             dismissButton = {
                 TextButton(onClick = {
                     askBattery = false
-                    RecordingService.start(ctx)
+                    sessionHours?.let { RecordingService.start(ctx, it) }
                 }) { Text("Démarrer quand même") }
             },
             title = { Text("Enregistrement fiable") },
@@ -757,9 +780,10 @@ fun SettingsScreen(prefs: Prefs, storage: Storage) {
             value = maxH,
             onValueChange = { v ->
                 maxH = v.filter { it.isDigit() }.take(2)
-                maxH.toIntOrNull()?.let { prefs.maxHours = it }
+                SessionDuration.parse(maxH)?.let { prefs.maxHours = it }
             },
-            label = { Text("Arrêt automatique après (heures)") },
+            label = { Text("Durée par défaut (1 à 24 h)") },
+            isError = SessionDuration.parse(maxH) == null,
             singleLine = true,
             enabled = !recording,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
