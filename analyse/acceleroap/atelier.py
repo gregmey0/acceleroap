@@ -42,10 +42,54 @@ def automatic(job, log):
         log(f"Bilans APA-S non produits : {exc}")
 
 
+def demonstration(output):
+    """Petit essai reproductible, distinct des archives et de la base réelle."""
+    import numpy as np
+    from .modeles import FEATURES
+    rng = np.random.default_rng(42)
+    info, days, minutes = [], [], []
+    for i in range(16):
+        pid = f"SIM{i:03d}"
+        arm = i % 2
+        info.append([pid, "APA" if arm else "Témoin", "2026-01-05"])
+        offset = rng.normal(0, 5)
+        for week in range(4):
+            for day in range(3):
+                date = (dt.date(2026,1,5)+dt.timedelta(days=week*7+day)).isoformat()
+                pct = round(65 + offset - arm*week*2 + rng.normal(0,4),2)
+                wear = int(rng.integers(355,510))
+                days.append([pid,date,True,wear,pct,pct*wear/100,int(rng.integers(2600,6100)),int(rng.integers(12,65))])
+        for j in range(45):
+            label,values = [("assis",[14,10,1,68]),("debout",[18,13,2,24]),
+                            ("marche",[96,75,93,22])][j//15]
+            minute = f"2026-01-05 10:{j:02d}"
+            x = np.maximum(0,rng.normal(values,[8,7,9,20]))
+            minutes.append([pid,minute,True,*x,label])
+    d = pd.DataFrame(days, columns=["participant","date","jour_valide","duree_port_min",
+        "pct_sedentaire","temps_sedentaire_min","pas_total","temps_mvpa_min"])
+    f = pd.DataFrame(info,columns=["participant","groupe","date_inclusion"])
+    m = pd.DataFrame(minutes,columns=KEY+["has_data"]+FEATURES+["observation"])
+    output.mkdir(exist_ok=True,parents=True)
+    csv(f,output/"fiche_simulee.csv")
+    csv(m[KEY+["observation"]],output/"annotations_simulees.csv")
+    csv(d,output/"jours_simules.csv")
+    reports(d,output/"bilans",True)
+    result = classify(m,m[KEY+["observation"]],output)
+    msg,w,_ = mixed(d,f,"pct_sedentaire","Témoin",1,4,2,output)
+    for name,frame,groups in [("trajectoires",w,True),("distribution",d,False)]:
+        path = output/name
+        path.mkdir(exist_ok=True)
+        figure(frame,"pct_sedentaire",path,groups)
+    (output/"LIRE.txt").write_text("DONNÉES SIMULÉES · démonstration pédagogique. Les minutes annotées et les journées sont deux simulations indépendantes. Ne pas utiliser ces résultats comme preuve.\n"+result+"\n"+msg,encoding="utf-8")
+    return output,"Exemples simulés uniquement · 16 participants, 4 semaines, 720 minutes annotées. Ouvrir LIRE.txt puis les dossiers bilans, trajectoires et distribution."
+
+
 def run(job, action, metric, ref, start, end, minimum, path=None):
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output = Path(job["dossier"])/"atelier"/(stamp+"-"+action)
     output.mkdir(parents=True)
+    if action=="simulation":
+        return demonstration(output)
     if action=="annotations":
         m = samples(read_table(job,True))
         template = m[KEY].copy()
@@ -90,6 +134,7 @@ def window(root,job,open_path):
         buttons.append(b)
         return b
     buttons=[]
+    button("Essayer tous les outils sur 16 participants simulés",lambda:launch("simulation"))
     title("01    Bilans individuels APA-S")
     note("Données simulées" if job.get("demo") else str(job["dossier"]))
     if job.get("bilans"):
