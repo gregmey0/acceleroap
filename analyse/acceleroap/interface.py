@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import __version__
 
-TITRE = f"ActiPoche Lab – Analyse (moteur AccéléroAP {__version__})"
+TITRE = f"ActiPoche Lab 1.1 – Analyse (moteur AccéléroAP {__version__})"
 
 
 # --------------------------------------------------------------------------
@@ -582,6 +582,9 @@ def main(argv=None) -> int:
         sys.stdout = sys.stderr = _QueueWriter(queue.Queue())  # type: ignore[assignment]
         try:
             if argv[0] == "--test-auto":
+                from .atelier import demonstration
+                demonstration(log_path.parent / "ActiPoche-Exemples")
+                log("ATELIER OK")
                 out = run_demo(log=log)
                 ok = all(Path(out[k]).exists() for k in ("explorateur", "rapports", "excel", "bilans"))
                 log("TEST RÉUSSI" if ok else f"TEST ÉCHOUÉ : fichiers manquants {out}")
