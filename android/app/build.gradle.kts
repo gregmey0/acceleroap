@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "fr.lapec.acceleroap"
+        applicationId = "fr.lapec.actipochelab"
         minSdk = 26
         targetSdk = 35
         versionCode = 3
-        versionName = "1.2.0"
+        versionName = "1.0.0-lab"
     }
 
     // Clé de signature de TEST, versionnée pour que chaque nouvelle APK puisse
