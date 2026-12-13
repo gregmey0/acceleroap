@@ -1,3 +1,31 @@
+# ActiPoche Lab · version d’essai indépendante
+
+[**Téléchargements Android et Windows sur GitHub Actions**](https://github.com/gregmey0/acceleroap/actions/runs/49086095044#artifacts) · [Version originale AccéléroAP](https://github.com/gregmey0/acceleroap/tree/main)
+
+Connectez-vous à GitHub pour télécharger les archives de compilation en bas de page. Extrayez chaque ZIP avant d’ouvrir son contenu. Les fichiers de la rubrique Releases d’AccéléroAP correspondent à l’application originale.
+
+| Essai | Fichier | Première action |
+|---|---|---|
+| Android | ActiPoche-Lab.apk | Installer à côté d’AccéléroAP. Choisir un code de test inédit, par exemple TST901. |
+| Windows | ActiPoche-Lab.exe | Cliquer sur **Essai avec des données simulées**, puis **Qualité et validation** dans l’explorateur. |
+| Résultats existants | [Module autonome](analyse/acceleroap/static/recherche.html) | Télécharger le fichier brut et l’ouvrir dans un navigateur. Cliquer sur **Ouvrir mon analyse** et choisir l’ancien explorateur.html ou synthese_jours.csv. |
+
+## Récupérer des journées déjà sur le cloud
+
+L’application Windows peut lire les ZIP de l’ancien téléphone. Gardez le dossier de résultats séparé proposé sous Documents/ActiPocheLab. Pour afficher les archives, sélectionnez Nextcloud, indiquez votre adresse WebDAV complète jusqu’au dossier contenant les ZIP et votre identifiant, puis cliquez sur **Voir les ZIP du cloud**. Saisissez le mot de passe d’application de votre compte. La liste ne parcourt pas les sous-dossiers.
+
+Pour traiter les données, **Lancer l’analyse** copie les archives dans archives_recues et met à jour la base locale. Le module HTML lit un instantané des résultats. Il faut relancer l’analyse pour actualiser ces résultats.
+
+## Tester le téléphone sans mélanger les études
+
+Utilisez un dossier de dépôt de test distinct ou laissez l’envoi automatique désactivé et partagez le ZIP localement. Un test de fiabilité contrôle le capteur. Pour produire une vraie journée, utilisez ensuite **Démarrer l’enregistrement**, marchez quelques minutes et arrêtez. L’onglet **Export** permet de récupérer le ZIP. Dans le logiciel, choisissez comme source le dossier local contenant ce ZIP et une destination distincte. Un essai court apparaît dans les contrôles mais reste sous le minimum de 4 h de l’analyse de sensibilité.
+
+L’identifiant Android est fr.lapec.actipochelab. La base par défaut est actipoche_lab.sqlite. Le format interne des archives est conservé pour la compatibilité. Les seuils de posture et de non-port restent expérimentaux.
+
+---
+
+## Documentation technique de la version d’origine
+
 # AccéléroAP
 
 Mesure de l'activité physique au travail avec l'accéléromètre du téléphone.
