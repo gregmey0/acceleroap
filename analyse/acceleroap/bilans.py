@@ -79,6 +79,7 @@ def reports(days, folder, demo=False):
 
 
 def figure(data, metric, folder, grouped=False):
+    from matplotlib.backends import backend_svg, backend_pdf, backend_agg  # PyInstaller
     from matplotlib.figure import Figure
     from matplotlib import rc_context
     from scipy.stats import t
