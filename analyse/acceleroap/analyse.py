@@ -59,17 +59,19 @@ def _use_posture(meta: dict, cfg: dict) -> bool:
     return str(meta.get("emplacement_telephone", "")).lower() == "poche_avant"
 
 
-def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
+def analyse_participant(exp, cfg: dict, log=print, *, keep_short=False) -> ParticipantResult:
     meta = exp.meta
     pid = exp.participant
     tz = ZoneInfo(meta.get("fuseau") or "Europe/Paris")
     fs = cfg["signal"]["frequence_hz"]
     res = ParticipantResult(pid, meta)
-    is_cwa = meta.get("source_capteur") == "Axivity CWA"
+    is_cwa = meta.get("source_capteur") in ("Axivity CWA", "ActiGraph GT3X")
+    if keep_short:
+        res.short_epochs = {}
     use_post = not is_cwa and _use_posture(meta, cfg)
     if is_cwa:
-        log(f"{pid} · CWA · heures du capteur · seuils {cfg['intensite']['jeu_enmo']} · nuits incluses si période complète")
-        res.messages.append("CWA : heure du capteur, sans correction de fuseau. Faible activité incluant le sommeil éventuel. Pas exploratoires.")
+        log(f"{pid} · {meta['source_capteur']} · heures du capteur · seuils {cfg['intensite']['jeu_enmo']} · nuits incluses si période complète")
+        res.messages.append(f"Ceinture · correction de {meta.get('correction_s',0)} s sur les heures du capteur. Faible activité incluant le sommeil éventuel. Pas exploratoires.")
 
     # ---- passe 1 : rééchantillonnage de chaque jour + fenêtres immobiles
     resampled = {}
@@ -151,8 +153,10 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         if gap is not None:
             row["duree_sans_donnees_min"] = gap
         if is_cwa:
-            row.update(source_capteur="Axivity CWA", seuils_enmo=cfg["intensite"]["jeu_enmo"],
+            row.update(source_capteur=meta["source_capteur"], seuils_enmo=cfg["intensite"]["jeu_enmo"],
                        duree_telephone_pose_min=math.nan)
+        if keep_short:
+            res.short_epochs[date] = de.short[["n","enmo_mg"]].copy()
         res.days.append(row)
         res.minutes[date] = m
         hp = hourly_profile(m, cfg)
@@ -183,23 +187,29 @@ def participant_summary(days: pd.DataFrame) -> pd.DataFrame:
     return g.reset_index()
 
 
-def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=print) -> dict:
+def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=print, *, batches=None) -> dict:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    paths = find_exports(input_path)
-    if not paths:
-        raise SystemExit(f"Aucun export trouvé dans {input_path}")
-    exports = []
-    for p in paths:
-        exports.extend(read_export(p))
-    merged = merge_exports(exports)
-    log(f"{len(paths)} export(s), {len(merged)} participant(s)")
+    if batches is None:
+        paths = find_exports(input_path)
+        if not paths:
+            raise SystemExit(f"Aucun export trouvé dans {input_path}")
+        exports = []
+        for p in paths:
+            exports.extend(read_export(p))
+        merged = merge_exports(exports)
+        log(f"{len(paths)} export(s), {len(merged)} participant(s)")
+        batches_iter = sorted(merged.items())
+    else:
+        batches_iter = batches
     if cfg["comptes"]["actif"] and not AGCOUNTS_OK:
         log("  (counts ActiGraph non calculés : paquet « agcounts » non installé)")
 
     all_days, all_hourly, results = [], [], []
-    for pid, exp in sorted(merged.items()):
-        r = analyse_participant(exp, cfg, log)
+    for pid, exp in batches_iter:
+        r = analyse_participant(exp, cfg, log, keep_short=batches is not None)
+        if batches is not None and not r.days:
+            raise ValueError(f"{pid} · aucune minute exploitable dans cet appareil.")
         results.append(r)
         pdir = out / "participants" / _safe(pid)
         pdir.mkdir(parents=True, exist_ok=True)
