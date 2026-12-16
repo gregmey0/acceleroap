@@ -81,6 +81,11 @@ def read_cwa(path):
     secs = np.asarray(days)[index]*86400 + hh*3600 + mm*60 + ss + fraction
     # Interpolation locale entre les horodatages corrigés de deux blocs.
     anchors = np.arange(len(b))*n + offset
+    # À 100 Hz, deux blocs de 80 mesures peuvent partager la même seconde.
+    distinct = np.r_[True, np.diff(anchors)!=0]
+    if np.any((~distinct[1:]) & (np.diff(secs)!=0)):
+        raise ValueError('Horodatages CWA contradictoires')
+    anchors, secs = anchors[distinct], secs[distinct]
     if np.any(np.diff(anchors)<=0):
         raise ValueError('Repères temporels non croissants')
     samples = np.arange(len(b)+1)*n
