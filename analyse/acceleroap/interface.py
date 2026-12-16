@@ -127,7 +127,7 @@ def run_job(s: dict, password: str | None = None, full: bool = False, log=print)
         sync_folder(s["webdav"], s["utilisateur"], password or "", depot, log=log)
     else:
         if not s.get("dossier"):
-            raise ValueError("Choisissez le dossier qui contient les archives .zip.")
+            raise ValueError("Choisissez le dossier qui contient les ZIP ou fichiers .cwa.")
         depot = Path(s["dossier"])
         if not depot.exists():
             raise ValueError(f"Dossier introuvable : {depot}")
@@ -252,7 +252,7 @@ class App:
                   "Pour reprendre un protocole, sélectionnez son fichier TOML.").grid(
             row=2,column=0,columnspan=3,sticky="w")
         f1.columnconfigure(1, weight=1)
-        ttk.Radiobutton(f1, text="Dossier local contenant les archives ZIP des téléphones",
+        ttk.Radiobutton(f1, text="Dossier local · ZIP des téléphones ou fichiers Axivity CWA",
                         variable=self.v["source"], value="dossier",
                         command=self._refresh).grid(row=0, column=0, columnspan=3, sticky="w")
         self.e_dossier = ttk.Entry(f1, textvariable=self.v["dossier"])
@@ -309,6 +309,10 @@ class App:
         ttk.Button(f3, text="Créer un fichier de paramètres…",
                    command=self._new_config).grid(row=0, column=2, **pad)
 
+        ttk.Label(f3, text="Axivity CWA · Un fichier par participant, nommé avec son code. Horaires du capteur.\n"
+                  "Par défaut, seuils hanche et nuits incluses. Utilisez un dossier séparé par protocole.\n"
+                  "Le dépôt Nextcloud automatique reste limité aux ZIP.", wraplength=670).grid(
+                       row=3, column=0, columnspan=3, sticky="w", pady=8)
         # Boutons
         fb = ttk.Frame(main)
         fb.grid(row=3, column=0, sticky="ew", pady=(2, 4))
@@ -390,7 +394,7 @@ class App:
 
     def _pick_folder(self):
         from tkinter import filedialog
-        d = filedialog.askdirectory(title="Dossier contenant les archives .zip",
+        d = filedialog.askdirectory(title="Dossier contenant les ZIP ou fichiers .cwa",
                                     initialdir=self.v["dossier"].get() or str(Path.home()))
         if d:
             self.v["dossier"].set(d)
