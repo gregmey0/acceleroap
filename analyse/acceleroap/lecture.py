@@ -148,6 +148,9 @@ def _parse_raw(data: bytes, name: str) -> RawChunk | None:
 
 def read_export(path: str | Path) -> list[ExportData]:
     """Lit un export (zip ou dossier). Un zip peut contenir plusieurs participants."""
+    if Path(path).suffix.lower()=='.cwa':
+        from .cwa import read_cwa
+        return [read_cwa(path)]
     src = _Source(Path(path))
     try:
         metas = [n for n in src.names() if PurePosixPath(n).name == "meta.json"]
@@ -191,6 +194,9 @@ def read_export(path: str | Path) -> list[ExportData]:
 
 def peek_export(path: str | Path) -> list[tuple[str, list[str]]]:
     """Lecture rapide d'un export (sans le signal) : [(participant, [dates])]."""
+    if Path(path).suffix.lower()=='.cwa':
+        exp = read_export(path)[0]
+        return [(exp.participant, sorted(exp.days))]
     src = _Source(Path(path))
     try:
         out = []
@@ -219,7 +225,7 @@ def find_exports(folder: str | Path) -> list[Path]:
     folder = Path(folder)
     if folder.is_file():
         return [folder]
-    found: list[Path] = sorted(folder.rglob("*.zip"))
+    found: list[Path] = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in (".zip",".cwa"))
     for meta in sorted(folder.rglob("meta.json")):
         # ignorer les dossiers situés à l'intérieur d'un autre export déjà trouvé
         found.append(meta.parent)
@@ -234,6 +240,8 @@ def merge_exports(exports: list[ExportData]) -> dict[str, ExportData]:
         if pid not in merged:
             merged[pid] = ExportData(meta=dict(exp.meta), days={}, sources=[])
         tgt = merged[pid]
+        if tgt.sources and (exp.meta.get("source_capteur") or tgt.meta.get("source_capteur")):
+            raise ValueError(f"Code CWA en double : {pid}. Utiliser des noms de fichiers distincts.")
         tgt.sources.extend(exp.sources)
         for date, day in exp.days.items():
             d = tgt.days.setdefault(date, DayData(date=date))
@@ -251,6 +259,8 @@ def merge_exports(exports: list[ExportData]) -> dict[str, ExportData]:
 
 def concat_raw(day: DayData) -> tuple[np.ndarray, np.ndarray]:
     """Concatène, trie et dédoublonne les échantillons bruts d'une journée."""
+    if day.raw and hasattr(day.raw[0], "read"):
+        return day.raw[0].read()
     if not day.raw:
         return np.zeros(0, np.int64), np.zeros((0, 3), np.float32)
     t = np.concatenate([c.t_ms for c in day.raw])
