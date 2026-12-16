@@ -39,7 +39,7 @@ def test_cwa(tmp_path,packed):
     t,x=concat_raw(exp.days['2024-01-05'])
     assert len(t)==6000
     np.testing.assert_allclose(x[0],[-2000/256,0,1000])
-    assert np.allclose(np.diff(t),10)
+    assert np.allclose(np.diff(t),10,atol=0.001,rtol=0)  # tolérance de 1 µs sur des millisecondes Unix
     if packed:
         cfg=load_config()
         cfg['sorties'].update(excel=False,rapport_html=False)
