@@ -65,7 +65,11 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
     tz = ZoneInfo(meta.get("fuseau") or "Europe/Paris")
     fs = cfg["signal"]["frequence_hz"]
     res = ParticipantResult(pid, meta)
-    use_post = _use_posture(meta, cfg)
+    is_cwa = meta.get("source_capteur") == "Axivity CWA"
+    use_post = not is_cwa and _use_posture(meta, cfg)
+    if is_cwa:
+        log(f"{pid} · CWA · heures du capteur · seuils {cfg['intensite']['jeu_enmo']} · nuits incluses si période complète")
+        res.messages.append("CWA : heure du capteur, sans correction de fuseau. Faible activité incluant le sommeil éventuel. Pas exploratoires.")
 
     # ---- passe 1 : rééchantillonnage de chaque jour + fenêtres immobiles
     resampled = {}
@@ -78,6 +82,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
             continue
         r = resample(t, xyz, fs, cfg["signal"]["trou_max_s"])
         resampled[date] = r
+        del t, xyz
         if cfg["signal"]["autocalibration"]:
             windows.append(still_windows(r))
     cal = fit_calibration(np.concatenate(windows) if windows else np.zeros((0, 3)))
@@ -107,7 +112,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         xyz, de, d0, d1 = epochs[date]
         m = de.minutes
         m["t_local"] = pd.to_datetime(m["t_ms"], unit="ms", utc=True).dt.tz_convert(tz)
-        m["telephone_pose"] = phone_down_minutes(m, cfg, floor)
+        m["telephone_pose"] = False if is_cwa else phone_down_minutes(m, cfg, floor)
         m["non_port"] = nonwear_minutes(m, cfg) | m["telephone_pose"].to_numpy()
         m["periode"] = _period_mask(m["t_local"], cfg)
         m["pas_compteur"] = hw_steps_per_minute(day.hw_steps, d0, de.n_minutes)
@@ -145,6 +150,9 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         gap = _gap_minutes_in_sessions(m, day.sessions)
         if gap is not None:
             row["duree_sans_donnees_min"] = gap
+        if is_cwa:
+            row.update(source_capteur="Axivity CWA", seuils_enmo=cfg["intensite"]["jeu_enmo"],
+                       duree_telephone_pose_min=math.nan)
         res.days.append(row)
         res.minutes[date] = m
         hp = hourly_profile(m, cfg)
