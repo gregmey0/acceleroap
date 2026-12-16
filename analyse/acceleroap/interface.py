@@ -194,7 +194,7 @@ class App:
         s = load_settings()
 
         root.title(TITRE)
-        root.minsize(760, 585)
+        root.minsize(835, 585)
         root.geometry("920x"+str(min(750,max(585,root.winfo_screenheight()-96))))
         ink, paper, teal = "#161B42", "#F4F5FB", "#00695F"
         root.configure(background=paper)
@@ -318,6 +318,8 @@ class App:
         fb.grid(row=3, column=0, sticky="ew", pady=(2, 4))
         self.b_run = ttk.Button(fb, text="Lancer l’analyse", style="Action.TButton", command=self._run)
         self.b_run.pack(side="left")
+        self.b_pairs = ttk.Button(fb, text="Comparer les capteurs", command=self._pairs)
+        self.b_pairs.pack(side="left",padx=4)
         self.b_demo = ttk.Button(fb, text="Essai simulé", command=self._demo)
         self.b_demo.pack(side="left", padx=8)
         self.b_studio = ttk.Button(fb, text="Atelier APA-S", style="Lab.TButton", command=self._studio, state="disabled")
@@ -468,6 +470,10 @@ class App:
         except OSError:
             pass
 
+    def _pairs(self):
+        from .duo_ui import pairing
+        pairing(self)
+
     def _studio(self):
         from .atelier import window
         window(self.root, self.outputs.copy(), open_path)
@@ -481,10 +487,11 @@ class App:
     def _set_busy(self, busy: bool):
         self.busy = busy
         self.status.set("Traitement en cours…" if busy else "Prêt")
-        self.b_studio.configure(state="disabled" if busy or not self.outputs else "normal")
+        self.b_studio.configure(state="disabled" if busy or not self.outputs or self.outputs.get("paired") else "normal")
         self._refresh()
         st = "disabled" if busy else "normal"
         self.b_run.configure(state=st)
+        self.b_pairs.configure(state=st)
         self.b_demo.configure(state=st)
         if busy:
             for b in (self.b_exp, self.b_rap, self.b_xls, self.b_dir):
@@ -574,7 +581,7 @@ class App:
             box.configure(state="disabled")
             out = self.outputs
         self.outputs = out or {}
-        self.b_studio.configure(state="normal" if self.outputs else "disabled")
+        self.b_studio.configure(state="normal" if self.outputs and not self.outputs.get("paired") else "disabled")
         for key, b in (("explorateur", self.b_exp), ("rapports", self.b_rap), ("excel", self.b_xls),
                        ("dossier", self.b_dir)):
             b.configure(state="normal" if self.outputs.get(key) and Path(self.outputs[key]).exists() else "disabled")
@@ -582,6 +589,10 @@ class App:
             return
         self._log("Terminé. Résultats dans : " + str(self.outputs.get("dossier", "")))
         self.status.set("Démonstration" if self.outputs.get("demo") else "Analyse terminée")
+        if self.outputs.get("paired"):
+            self._log("Comparaison terminée. Les rapports des deux appareils sont accessibles depuis le tableau de bord.")
+            self._open("explorateur")
+            return
         first = next((k for k in ("explorateur", "rapports") if Path(self.outputs.get(k, "")).exists()), None)
         if first:
             self._log("L'explorateur des données s'ouvre dans votre navigateur (graphiques, moyennes, "
