@@ -45,7 +45,7 @@ def blocks(path):
     return raw[skip:].reshape(-1,512)
 
 
-def read_cwa(path):
+def read_cwa(path, correction_s=0):
     path = Path(path)
     b = blocks(path)
     def field(i, dtype):
@@ -96,11 +96,11 @@ def read_cwa(path):
     widths = np.diff(times)*1000
     if np.any((widths<0.8*n*1000/hz)|(widths>1.2*n*1000/hz)):
         raise ValueError('Rupture temporelle CWA, vérifier le fichier original')
-    times = times[:-1]*1000
+    times = times[:-1]*1000 + correction_s*1000
     code_id = 'CWA_' + re.sub(r'[^A-Za-z0-9_-]', '_', path.stem)
     meta = dict(participant=code_id, source_capteur='Axivity CWA', fuseau='UTC',
                 horloge='heure du capteur, sans conversion', frequence_nominale_hz=hz,
-                blocs_ax=len(b), mesures=len(b)*n, echelle_lsb_g=scale)
+                correction_s=correction_s, blocs_ax=len(b), mesures=len(b)*n, echelle_lsb_g=scale)
     result = ExportData(meta,{},[str(path)])
     for d in range(int(times[0]//86400000),int((times[-1]+widths[-1]*(n-1)/n)//86400000)+1):
         date = (epoch+dt.timedelta(days=d)).isoformat()
