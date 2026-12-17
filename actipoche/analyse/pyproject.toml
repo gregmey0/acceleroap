@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "actipoche-lab"
+version = "1.0.0"
+description = "Analyse des données d'accélérométrie enregistrées par l'appli AccéléroAP"
+readme = "../README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.23",
+    "pandas>=1.5",
+    "scipy>=1.9",
+    "matplotlib>=3.6",
+    "openpyxl>=3.0",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+# counts ActiGraph (paquet ouvert agcounts, Python 3.12 maximum à ce jour)
+comptes = ["agcounts>=0.2.6"]
+tests = ["pytest>=7"]
+
+[project.scripts]
+actipoche = "actipoche.__main__:main"
+
+[tool.setuptools]
+packages = ["actipoche"]
+
+[tool.setuptools.package-data]
+actipoche = ["config_defaut.toml"]

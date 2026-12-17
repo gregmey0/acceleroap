@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="lab_indigo">#161B42</color>
+    <style name="Theme.AcceleroAP" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F6FB</item>
+        <item name="android:colorAccent">#00685F</item>
+    </style>
+</resources>

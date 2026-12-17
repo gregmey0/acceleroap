@@ -1,0 +1,163 @@
+package fr.lapec.actipochelab
+
+import android.content.Context
+import android.hardware.Sensor
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Organisation des fichiers sur le téléphone (dossier de l'appli, visible en
+ * USB sous Android/data/fr.lapec.actipochelab/files/donnees) :
+ *
+ *   donnees/AAAA-MM-JJ/raw_<t0>.csv.gz     signal brut
+ *   donnees/AAAA-MM-JJ/epochs_60s.csv      calculs par minute
+ *   donnees/AAAA-MM-JJ/pas_compteur.csv    podomètre du téléphone (cumul)
+ *   donnees/AAAA-MM-JJ/session_<t>.json    description de chaque enregistrement
+ */
+class Storage(private val context: Context) {
+    val root: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "donnees").apply { mkdirs() }
+
+    fun dayDir(date: String): File = File(root, date).apply { mkdirs() }
+
+    fun dateOf(tMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(tMs).atZone(zone).toLocalDate().toString()
+
+    fun appendEpoch(r: MinuteRecord, zone: ZoneId) {
+        val f = File(dayDir(dateOf(r.startMs, zone)), "epochs_60s.csv")
+        val newFile = !f.exists()
+        f.appendText((if (newFile) MinuteRecord.HEADER + "\n" else "") + r.toCsv() + "\n")
+    }
+
+    fun appendHwSteps(tMs: Long, cumul: Double, zone: ZoneId) {
+        val f = File(dayDir(dateOf(tMs, zone)), "pas_compteur.csv")
+        val newFile = !f.exists()
+        f.appendText((if (newFile) "t_ms,cumul\n" else "") + "$tMs,${cumul.toLong()}\n")
+    }
+
+    fun readEpochs(date: String): List<MinuteRecord> {
+        val f = File(File(root, date), "epochs_60s.csv")
+        if (!f.exists()) return emptyList()
+        return f.readLines().drop(1).mapNotNull { MinuteRecord.fromCsv(it) }
+    }
+
+    fun listDays(): List<String> =
+        root.listFiles()?.filter { it.isDirectory && DATE.matches(it.name) }?.map { it.name }
+            ?.sortedDescending() ?: emptyList()
+
+    fun daySizeBytes(date: String): Long =
+        File(root, date).listFiles()?.sumOf { it.length() } ?: 0L
+
+    fun writeSession(startMs: Long, json: JSONObject, zone: ZoneId) {
+        File(dayDir(dateOf(startMs, zone)), "session_$startMs.json").writeText(json.toString(2))
+    }
+
+    fun deleteDays(days: Collection<String>) {
+        for (d in days) File(root, d).deleteRecursively()
+    }
+
+    private fun metaJson(prefs: Prefs, sensor: Sensor?): JSONObject {
+        val version = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+        return JSONObject().apply {
+            put("format_version", 1)
+            put("appli", "AccéléroAP")
+            put("appli_version", version)
+            put("plateforme", "android")
+            put("fabricant", Build.MANUFACTURER)
+            put("modele", Build.MODEL)
+            put("version_os", Build.VERSION.RELEASE)
+            put("participant", prefs.participant)
+            put("emplacement_telephone", prefs.placement)
+            put("fuseau", ZoneId.systemDefault().id)
+            put("unites", "mg")
+            put("convention_axes", "android")
+            put("frequence_demandee_hz", 50)
+            if (sensor != null) put("capteur", sensorJson(sensor))
+            put("etat_telephone", DeviceCheck.statusJson(context, prefs))
+            put("export_le", ZonedDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
+        }
+    }
+
+    /** Crée l'archive d'export (dans le cache) et renvoie le fichier. */
+    fun export(prefs: Prefs, days: List<String>, sensor: Sensor?): File {
+        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val pid = Uploader.safeId(prefs.participant)
+        val sorted = days.sorted()
+        val name = "AcceleroAP_${pid}_${sorted.firstOrNull() ?: ""}_${sorted.lastOrNull() ?: ""}.zip"
+        val out = File(dir, name)
+        buildZip(prefs, sorted, sensor, out)
+        return out
+    }
+
+    /** Écrit dans `out` l'archive des jours demandés (meta.json + dossiers des jours). */
+    fun buildZip(prefs: Prefs, days: List<String>, sensor: Sensor?, out: File) {
+        val rootName = "AcceleroAP_${Uploader.safeId(prefs.participant)}"
+        ZipOutputStream(FileOutputStream(out)).use { zip ->
+            zip.putNextEntry(ZipEntry("$rootName/meta.json"))
+            zip.write(metaJson(prefs, sensor).toString(2).toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            for (d in days.sorted()) {
+                val files = File(root, d).listFiles() ?: continue
+                for (f in files.sortedBy { it.name }) {
+                    if (!f.isFile) continue
+                    val entry = ZipEntry("$rootName/$d/${f.name}")
+                    // fichier .gz en cours d'écriture : on fige sa taille au moment de la lecture
+                    val bytes = f.readBytes()
+                    if (f.name.endsWith(".gz")) {
+                        // déjà compressé : stocké tel quel (plus rapide)
+                        val crc = java.util.zip.CRC32()
+                        crc.update(bytes)
+                        entry.method = ZipEntry.STORED
+                        entry.size = bytes.size.toLong()
+                        entry.compressedSize = bytes.size.toLong()
+                        entry.crc = crc.value
+                    }
+                    zip.putNextEntry(entry)
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+        }
+    }
+
+    companion object {
+        val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+
+        fun sensorJson(s: Sensor): JSONObject = JSONObject().apply {
+            put("nom", s.name)
+            put("fabricant", s.vendor)
+            put("reveil", s.isWakeUpSensor)
+            put("resolution_mg", s.resolution / 9.80665 * 1000.0)
+            put("plage_g", s.maximumRange / 9.80665)
+            put("delai_min_us", s.minDelay)
+            put("fifo_max", s.fifoMaxEventCount)
+        }
+
+        fun sessionJson(startMs: Long, endMs: Long?, sensor: Sensor?, wakeLock: Boolean,
+                        files: List<String>, clockOffsetMs: Long,
+                        extra: JSONObject? = null): JSONObject = JSONObject().apply {
+            put("debut_ms", startMs)
+            put("fin_ms", endMs ?: JSONObject.NULL)
+            put("frequence_demandee_hz", 50)
+            put("verrou_reveil", wakeLock)
+            put("decalage_horloge_ms", clockOffsetMs)
+            if (sensor != null) put("capteur", sensorJson(sensor))
+            put("fichiers", JSONArray(files))
+            // état du téléphone, couverture, relances (fiabilité de l'enregistrement)
+            if (extra != null) for (k in extra.keys()) put(k, extra.get(k))
+        }
+    }
+}

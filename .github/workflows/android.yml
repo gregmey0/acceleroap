@@ -5,6 +5,11 @@ name: Appli Android
 on:
   push:
     branches: [main]
+    # ActiPoche Lab (dossier actipoche/) a sa propre compilation : ses changements ne
+    # recompilent pas AccéléroAP.
+    paths-ignore:
+      - "actipoche/**"
+      - ".github/workflows/actipoche.yml"
   workflow_dispatch:
 
 jobs:

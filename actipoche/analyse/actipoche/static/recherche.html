@@ -1,0 +1,252 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ActiPoche Lab | Recherche et validation</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#F4F5FB;color:#161B42;font:15px/1.5 system-ui}main,header>div{max-width:1140px;margin:auto;padding:22px}header{background:#161B42;color:white}header>div,.row,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}strong{font-size:21px}strong span{color:#31F2C2}header small{margin-right:auto;letter-spacing:2px}button,.btn,select,input{font:inherit;border:1px solid #c8d6db;border-radius:8px;background:white;color:#163947;padding:9px 13px;cursor:pointer}button:hover,.btn:hover{border-color:#00ac96;box-shadow:0 0 0 2px #43cbba50}.btn{background:#31F2C2;border-color:transparent;font-weight:650}h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1px;margin:12px 0 4px}p{margin:5px 0 14px;color:#496473}h2{font-size:18px;margin:0 0 10px}.panel,article{background:white;border:1px solid #dae4e7;border-radius:14px;padding:20px;margin-top:16px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}article b{display:block;font-size:30px;font-weight:650;letter-spacing:-1px}article:first-child{background:#161B42;color:white}small,label{font-size:13px;font-weight:550}select,input{display:block;margin-top:5px;max-width:100%}input{width:85px}[hidden]{display:none!important}#source{color:#895113;background:#ffedc8;border-radius:6px;padding:5px 10px;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:14px}td,th{text-align:right;border-bottom:1px solid #e6edef;padding:11px 9px}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:#526c7c}tr.on{background:#e2f6f1}i{display:inline-block;height:12px;border-radius:4px;background:#15877f}em{display:inline-block;width:110px;text-align:left;background:#e6edef;margin-right:10px;height:12px;border-radius:4px;line-height:0}.scroll{overflow:auto}#note{padding:14px;border-left:4px solid #188c83;background:#eff8f6;margin:14px 0 0}#error{color:#ad3718;font-weight:600}summary{cursor:pointer;font-weight:600}nav{margin:18px 0}#log{max-height:430px}footer{font-size:13px;color:#536976}@media print{header button,.btn,nav,details,#settings{display:none}.panel,article{break-inside:avoid;padding:10px}main{padding:0}td,th{padding:6px;font-size:11px}em{display:none}.grid{grid-template-columns:repeat(4,1fr)}article b{font-size:20px}*{print-color-adjust:exact}}
+article:first-child b{color:#31f2c2}article b{font-variant-numeric:tabular-nums}
+.panel,article{border-color:#dfe3ef;border-radius:18px}button:focus-visible{outline:3px solid #ff830f}
+#qtab.btn,#vtab.btn{background:#161b42;color:#fff}header>div{padding-block:12px;gap:9px}
+header small{color:#d5daf5;font-size:11px}body{font-family:"Segoe UI",system-ui,sans-serif}
+@media(max-width:600px){main{padding:13px}.panel{padding:13px}header small{display:none}.grid{grid-template-columns:repeat(2,1fr);gap:8px}article{min-width:0;padding:13px}article b{font-size:22px}header>div{padding:12px}#settings label{width:100%}}
+</style>
+<header><div><svg width="48" height="48" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="23" fill="#161B42"/><path fill="#FFF9F1" d="M44 31 Q48 17 56 26 L77.5 69 C81 77 70 82 66.8 75 L49 39 Z"/><path fill="#31F2C2" d="M20.5 69 L42 27 Q47.7 18.3 56 25.7 L30.7 75 C27 82 16 77.8 20.5 69 Z"/><path fill="#31F2C2" d="M38 61 L72 43.7 C80 39.5 81 46.5 75 48.6 Z"/><path fill="#FF830F" d="M63 26.5 A7.35 7.35 0 1 0 77.7 26.5 A7.35 7.35 0 1 0 63 26.5 Z"/></svg><strong>ActiPoche <span>Lab</span></strong><small>RECHERCHE &nbsp; / &nbsp; INTENSITÉS</small><button id="demo">Démo</button><button id="open" class="btn">Ouvrir mon analyse</button><input type=file hidden style="display:none" id="file" accept=".html,.htm,.csv,.txt"></div></header>
+<main><div class="row"><button id="qtab" class="btn">Intensités et qualité du port</button><button id="vtab">Validation terrain</button><button hidden id="restore">Recharger l’étude</button></div>
+<section id="validation" hidden>
+<h1>Accord avec une référence</h1>
+<p>Importez des mesures déjà synchronisées sur les mêmes périodes. Une seule variable et une seule unité par fichier. Utilisez un code participant et un identifiant unique pour chaque période chez cette personne.</p>
+<div class="panel"><label>Type de comparaison<select id="kind"><option value="num">Mesures numériques · pas, minutes, ENMO…</option><option value="class">Classes · assis, debout, marche, non-port…</option></select></label><p id="method"></p><div class="row"><button id="vopen" class="btn">Importer les paires</button><input id="vfile" style="display:none" type=file accept=".csv,.txt"><button id="vexample">Modèle CSV</button><button id="vdemo">Démo</button><button id="vexport">Exporter les résultats</button></div><p><code>participant ; periode ; telephone ; reference ; unite</code></p><b id="vsource"></b><p id="verror" role="alert" style="color:#aa3115"></p></div>
+<div id="vresults"></div>
+<details class="panel" id="quant"><summary>Interprétation et méthode</summary>
+<p>Chaque couple participant–période doit être unique. Les deux valeurs sont obligatoires et exprimées dans la même unité. Téléphone moins référence donne l’erreur signée. Chaque personne pèse autant, quel que soit le nombre de périodes. Les résultats concernent les moyennes par personne, pas une journée isolée.</p>
+<p>Les limites d’accord descriptives correspondent au biais ± 1,96 écart-type des écarts individuels. Elles supposent des écarts approximativement normaux, sans tendance ni forte variation de dispersion. L’ICC(A,1) mesure l’accord absolu entre les deux méthodes sur ces moyennes. Une valeur négative reste affichée. Un tiret indique un calcul indéfini.</p>
+<p>Ce module ne synchronise pas les appareils et ne décide pas de la validité d’une méthode. Définissez la tolérance pertinente avant de comparer. Les petits échantillons donnent des limites instables. Le graphique ne fournit aucun intervalle de confiance.</p></details>
+</section><div id="quality"><div class="row"><span id="source"></span><small>Hors ligne · Aucun envoi de données</small></div>
+<h1>Intensités et qualité des journées</h1><p>Ouvrez <b>explorateur.html</b> ou <b>synthese_jours.csv</b> de votre analyse AccéléroAP. Chaque participant compte autant dans la moyenne.</p>
+<details class="panel"><summary>Mes fichiers sont sur Nextcloud. Comment les retrouver ?</summary>
+<p>Ce tableau fonctionne hors ligne. Il ne consulte pas votre compte. Si vous avez déjà analysé les archives, cliquez sur « Ouvrir mon analyse » et sélectionnez explorateur.html dans le dossier des résultats. Toutes les journées de ce fichier seront chargées, sans les filtres de l’explorateur.</p>
+<p>Pour de nouvelles archives ZIP, ouvrez le logiciel Windows AccéléroAP ou ActiPoche Lab. Choisissez la source Nextcloud et utilisez l’adresse WebDAV du dossier contenant les ZIP avec votre identifiant et votre mot de passe d’application. Le lien de dépôt du téléphone sert uniquement à envoyer les fichiers.</p>
+<p>Choisissez une sortie de test séparée, lancez l’analyse puis ouvrez le nouveau fichier explorateur.html ici. Autre possibilité, synchronisez les ZIP sur l’ordinateur et choisissez ce dossier comme source dans le logiciel Windows.</p></details><p></p>
+<div id="error" role="alert"></div>
+<div class="panel row" id="settings"><label>Indicateur<select id="metric"></select></label><label id="modeLabel">Unité de l’indicateur<select id="mode"><option value="pct">% du temps de port</option><option value="min">Minutes par jour</option></select></label><label>Port minimum (h)<select id="hours"></select></label><label>Jours minimum<input id="days" type=number min=1 max=999 value=1></label><label>Port / durée prévue (%)<input id="pct" type=number min=0 max=100 value=0></label><label>Durée prévue (h)<input id="target" type=number min=0.1 max=24 step=0.1 value=8></label></div>
+<div id="cards" class="grid"></div>
+<section class="panel"><h2>Intensité de l’activité · ENMO</h2>
+<p id="basis"></p><div class="scroll" id="levels"></div>
+<p>La part du temps de port et les minutes par jour sont calculées séparément. Chaque personne a le même poids après calcul de ses moyennes journalières. Le cumul modérée + élevée est déjà compris dans les quatre niveaux.</p>
+<details><summary>Détail des journées retenues</summary><div id="daily" class="scroll" style="max-height:420px"></div></details>
+<nav><button id="intensity">Exporter les intensités par jour (CSV)</button></nav>
+</section>
+<section class="panel"><h2>Sensibilité à la durée de port</h2><p id="subtitle"></p><div id="matrix" class="scroll"></div><div id="note"></div></section>
+<section class="panel"><h2>Où perd-on des journées ?</h2><p>Chaque ligne reçoit un seul motif, dans l’ordre du contrôle. Un doublon écarte toutes les lignes du même couple code–date.</p><div id="flow" class="scroll"></div></section>
+<details class="panel"><summary>Journal des décisions par participant et par jour</summary><label>Filtrer par code<input style="width:180px" id="find" type=search></label><div class="scroll" id="log"></div></details>
+<nav><button id="save">Exporter les scénarios</button><button id="audit">Exporter le journal</button><button id="people">Exporter les participants</button><button onclick="print()">Imprimer / PDF</button></nav>
+<details class="panel"><summary>Format, calculs et limites</summary>
+<p>CSV UTF-8 séparé par virgule, point-virgule ou tabulation. Champs obligatoires : participant, date (AAAA-MM-JJ ou JJ/MM/AAAA), duree_port_min et au moins un indicateur compatible. Les valeurs manquantes restent manquantes. La démo fournit un exemple téléchargeable.</p>
+<button id="example">Exemple CSV simulé</button>
+<p>Contrôles communs : code, date, doublons, port entre 0 et 1 440 min (zéro exclu), cohérence avec la durée enregistrée si renseignée, indicateur disponible et plausible. Le temps de faible activité est temps_sedentaire_min divisé par le port. Le temps assis à faible activité utilise temps_sed_assis_min et suppose une posture estimable. Aucun seuil d’intensité n’est recalculé. La posture déduite du téléphone reste à valider.</p>
+<p>La durée prévue est une hypothèse uniforme sur tous les jours. À 0 %, ce filtre est désactivé. Pour des horaires variables, laisser 0 %. Les heures de travail doivent déjà être délimitées en amont. Les jours absents du fichier ne peuvent pas être comptés. Le champ jour_valide d’origine est ignoré pour pouvoir tester des règles différentes.</p>
+<p>Moyenne arithmétique des valeurs journalières par personne, puis moyenne des personnes. La colonne commune conserve les personnes éligibles à 8 h et recalcule leur moyenne avec les jours de chaque scénario. L’écart compare les mêmes personnes au scénario 4 h. Les chiffres sont descriptifs. Fixez la règle principale avant l’analyse et documentez les variantes.</p></details>
+</div><footer>ActiPoche Lab · Atelier de recherche 1.2 · Les exports contiennent les codes des participants. Conservez-les dans un espace protégé.</footer></main>
+<script>
+const $=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt=x=>Number.isFinite(x)?x.toLocaleString('fr-FR',{maximumFractionDigits:2}):'—',mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null
+const metrics=[['temps_sedentaire_min','Faible activité ENMO','%',100],['temps_sed_assis_min','Assis à faible activité','%',100],['temps_mvpa_min','Activité modérée à vigoureuse','%',100],['pas_total','Pas par heure de port','pas/h',60],['enmo_moyen_mg','ENMO moyen','mg',0],['plus_longue_periode_sed_min','Plus longue période de faible activité','min',0],['nb_interruptions_sedentarite','Interruptions par heure de port','/h',60],['temps_leger_min','Activité légère','%',100],['temps_modere_min','Activité modérée','%',100],['temps_vigoureux_min','Activité élevée (vigoureuse)','%',100]]
+const thresholds=[4,5,6,7,8],reasons=['Identifiant ou date invalide','Doublon','Port ou durée incohérente','Indicateur absent ou invalide','Port trop court','Couverture insuffisante','Pas assez de jours','Retenue']
+function parse(s,pairs=false){
+s=s.replace(/^\uFEFF/,'');let head=s.split(/[\r\n]/)[0],sep=[';',',','\t'].sort((a,b)=>head.split(b).length-head.split(a).length)[0],rows=[],r=[],v='',q=false
+for(let i=0;i<=s.length;i++){let c=s[i]??'\n';if(c==='"'){if(q&&s[i+1]==='"'){v+=c;i++}else q=!q}
+else if(!q&&(c===sep||c==='\n'||c==='\r')){r.push(v.trim());v='';if(c!==sep){if(r.some(Boolean))rows.push(r);r=[]}}else v+=c}
+if(q||rows.length<2)throw Error('CSV vide ou guillemets incomplets.')
+let h=rows.shift().map(x=>x.toLowerCase());if(new Set(h).size!==h.length||(!pairs&&(!['participant','date','duree_port_min'].every(k=>h.includes(k))||!metrics.some(([k])=>h.includes(k)))))throw Error('En-têtes incompatibles. Consultez le format ou téléchargez l’exemple.')
+return rows.map((r,i)=>{if(r.length!==h.length)throw Error('Nombre de colonnes incorrect à la ligne logique '+(i+2));return Object.fromEntries(h.map((k,j)=>[k,r[j]]))})}
+function num(v){return /^[-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:e[+-]?\d+)?$/i.test(v)?Number(v.replace(',','.')):NaN}
+function date(v){let d=v.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/,'$3-$2-$1');return /^\d{4}-\d\d-\d\d$/.test(d)&&isFinite(Date.parse(d))&&new Date(d).toISOString().startsWith(d)?d:''}
+function prepare(data,m){
+let [key,,unit,f]=m,counts=new Map()
+let a=data.map(r=>{let id=r.participant,d=date(r.date),k=JSON.stringify([id,d]),w=num(r.duree_port_min),x=num(r[key]),t=num(r.duree_enregistree_min)
+counts.set(k,(counts.get(k)||0)+1)
+return {id,d:d||r.date,k,w,x,y:f?x*f/w:x,bad:!id||!d,err:!(w>0&&w<=1440)||!!r.duree_enregistree_min&&!(t>=w&&t<=1440),missing:!isFinite(x)||x<0||(['%','min'].includes(unit)&&x>w)}})
+return a.map(r=>({...r,status:r.bad?0:counts.get(r.k)>1?1:r.err?2:r.missing?3:7}))}
+function scenario(a,h,min,coverage){
+let groups=new Map(),values=new Map(),days=0,flow=reasons.map(()=>0)
+let log=a.map(r=>{let status=r.status<7?r.status:r.w<h*60?4:r.w+1e-8<coverage?5:7
+if(status===7){if(!groups.has(r.id))groups.set(r.id,[]);groups.get(r.id).push(r.y)}
+return {...r,status}})
+for(let [id,v] of groups)if(v.length>=min){values.set(id,mean(v));days+=v.length}
+for(let r of log){if(r.status===7&&!values.has(r.id))r.status=6;flow[r.status]++}
+return {h,values,days,flow,log,avg:mean([...values.values()])}}
+function table(headers,rows,on=-1){return '<table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr class="'+(i===on?'on':'')+'">'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function demo(){let a=[['participant','date','duree_port_min','duree_enregistree_min',...metrics.map(m=>m[0])]]
+for(let i=0;i<24;i++)for(let j=0;j<5;j++){let w=190+(i*19+j*71)%340;if(i%4===0)w=Math.min(w,370)
+let x=Math.round(w*(.48+i*.012+(j%3)*.06)),v=Math.round((w-x)*.2)
+a.push(['APA'+(101+i),'2026-10-0'+(5+j),w,w+24,x,Math.round(x*.79),v,v*130,14+j+i,60+i,7+j,w-x-v,v-Math.floor(v/4),Math.floor(v/4)])}
+a.push([...a[1]]);a[6][4]='';a[9][2]=0;return a}
+let data,source,log,files,logUnit
+function load(s,name){let tmp=parse(s);data=tmp;source=name;$('source').textContent=name;$('error').textContent='';$('find').value=''
+$('metric').innerHTML=metrics.map(([k,n,u],i)=>k in data[0]?'<option value="'+i+'">'+n+(u==='%'?'':' ('+u+')')+'</option>':'').join('');render()}
+function drawLog(){let q=$('find').value.toLowerCase(),a=log.filter(r=>r.id.toLowerCase().includes(q))
+$('log').innerHTML=table(['Code','Date','Port (min)','Valeur ('+logUnit+')','Décision'],a.slice(0,500).map(r=>[esc(r.id),esc(r.d),fmt(r.w),r.status>=4?fmt(r.y):'—',reasons[r.status]]))+(a.length>500?'Affichage limité à 500 lignes. Export complet disponible.':'')}
+const bands=[0,7,8,9,2].map(i=>metrics[i])
+function showLevels(s,min,meta,base){
+ const rows=[]
+ s.log.forEach((r,i)=>{
+  if(r.status!==7)return
+  let values=bands.map(([key])=>{
+   const x=num(data[i][key])
+   return Number.isFinite(x)&&x>=0&&x<=r.w?x:null
+  })
+  if(values[4]===null&&values[2]!=null&&values[3]!=null&&values[2]+values[3]<=r.w)values[4]=values[2]+values[3]
+  rows.push({...r,values})
+ })
+ const names=['Faible activité','Légère','Modérée','Élevée (vigoureuse)','Modérée + élevée']
+ const colors=['#64748b','#00887c','#4055bd','#b64a19','#161b42']
+ const stats=bands.map((_,j)=>{
+  const groups=new Map()
+  for(const r of rows)if(r.values[j]!=null){
+   if(!groups.has(r.id))groups.set(r.id,[])
+   groups.get(r.id).push([r.values[j],100*r.values[j]/r.w])
+  }
+  const eligible=[...groups.values()].filter(g=>g.length>=min)
+  const avg=k=>mean(eligible.map(g=>mean(g.map(pair=>pair[k]))))
+  const pct=avg(1),minutes=avg(0)
+  return [names[j],pct==null?'—':'<em><i style="background:'+colors[j]+';width:'+pct+'%"></i></em>'+fmt(pct)+' %',fmt(minutes),eligible.reduce((a,g)=>a+g.length,0)+' / '+rows.length,eligible.length]
+ })
+ $('basis').textContent='Journées retenues pour un port d’au moins '+s.h+' h. Le tiret indique une valeur indisponible. Le minimum de '+min+' jour(s) est appliqué à chaque niveau.'
+ $('levels').innerHTML=table(['Niveau','Part moyenne du port','Min/jour en moyenne','Jours utilisés','Participants'],stats)
+ $('daily').innerHTML=table(['Code','Date','Port (min)',...names],rows.slice(0,500).map(r=>[esc(r.id),esc(r.d),fmt(r.w),...r.values.map(x=>x==null?'—':fmt(x)+' min · '+fmt(100*x/r.w)+' %')]))+(rows.length>500?'Aperçu limité à 500 journées. Le CSV contient toutes les journées retenues.':'')
+ return [[...meta,'participant','date','port_min',...bands.flatMap(([k])=>[k,k.replace(/_min$/,'_pct')])],...rows.map(r=>[...base,r.id,r.d,r.w,...r.values.flatMap(x=>[x,x==null?null:100*x/r.w])])]
+}
+function render(){
+let m=metrics[+$('metric').value]
+$('modeLabel').hidden=m[2]!=='%'
+if(m[2]==='%'&&$('mode').value==='min')m=[m[0],m[1],'min',0]
+let h=+$('hours').value,min=+$('days').value,p=+$('pct').value,t=+$('target').value
+if(!Number.isInteger(min)||min<1||min>999||!$('pct').value||p<0||p>100||!(t>0&&t<=24)){$('error').textContent='Paramètres invalides. Résultats précédents conservés.';files=null;return}
+$('error').textContent=''
+let a=prepare(data,m),ss=thresholds.map(x=>scenario(a,x,min,p*t*.6)),common=[...ss.at(-1).values.keys()],s=ss.find(r=>r.h===h),n=new Set(a.filter(r=>!r.bad).map(r=>r.id)).size
+log=s.log;logUnit=m[2];let unit=m[2],diff=unit==='%'?'points':unit
+for(let r of ss){r.same=mean(common.map(id=>r.values.get(id)));r.delta=common.length?r.same-ss[0].same:null}
+$('cards').innerHTML=[['Moyenne par jour · '+m[1],s.avg==null?'—':fmt(s.avg)+' '+unit],['Journées retenues · '+s.days+' / '+a.length,fmt(100*s.days/a.length)+' %'],['Participants retenus',s.values.size+' / '+n],['Port minimum par jour',h+' h']].map(([k,v])=>'<article><small>'+k+'</small><b>'+v+'</b></article>').join('')
+$('subtitle').textContent=m[1]+' ('+unit+') · '+min+' jour(s) minimum · '+(p?p+' % de '+t+' h minimum':'sans filtre de couverture')+' · '+common.length+' participant(s) commun(s) aux cinq scénarios.'
+$('matrix').innerHTML=table(['Port minimum','Participants','Jours retenus','Moyenne ('+unit+')','Groupe commun ('+unit+')','Écart vs 4 h ('+diff+')'],ss.map(r=>[r.h+' h','<em><i style="width:'+100*r.values.size/(n||1)+'%"></i></em>'+r.values.size,r.days,fmt(r.avg),fmt(r.same),fmt(r.delta)]),thresholds.indexOf(h))
+$('note').textContent='De 4 à 8 h, '+(ss[0].values.size-common.length)+' participant(s) et '+(ss[0].days-ss[4].days)+' journée(s) sortent de l’analyse. '+(common.length?'Chez les mêmes personnes, la moyenne passe de '+fmt(ss[0].same)+' à '+fmt(ss[4].same)+' '+unit+'.':'Aucune comparaison à groupe constant possible.')+(p*t/100>=8?' Le filtre de couverture impose déjà au moins 8 h.':'')
+$('flow').innerHTML=table(['Décision pour un port ≥ '+h+' h','Lignes','Part des lignes importées'],reasons.map((x,i)=>[x,s.flow[i],fmt(100*s.flow[i]/a.length)+' %']),7);drawLog()
+let meta=['source','variable','unite','jours_min','couverture_pct','duree_prevue_h','port_min_h'],base=[source,m[0],unit,min,p,t]
+files={intensity:showLevels(s,min,meta,[...base,h]),save:[[...meta,'participants','jours','moyenne','n_commun','moyenne_commune','ecart_commun_vs_4h'],...ss.map(r=>[...base,r.h,r.values.size,r.days,r.avg,common.length,r.same,r.delta])],audit:[[...meta,'participant','date','port_min','brut','valeur','decision'],...log.map((r,i)=>[...base,h,r.id,r.d,data[i].duree_port_min,data[i][m[0]],r.status>=4?r.y:null,reasons[r.status]])],people:[[...meta,'participant','jours','moyenne','commun'],...ss.flatMap(r=>{let count=new Map();for(let x of r.log)if(x.status===7)count.set(x.id,(count.get(x.id)||0)+1);return [...r.values].map(([id,y])=>[...base,r.h,id,count.get(id),y,+ss[4].values.has(id)])})]}}
+function csv(rows){return rows.map(r=>r.map(x=>{let v=typeof x==='number'?String(x).replace('.',','):String(x??'').replace(/^(?=\s*[=+@-])/,"'");return '"'+v.replaceAll('"','""')+'"'}).join(';')).join('\r\n')}
+function download(rows,name){if(!rows)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv(rows)],{type:'text/csv;charset=utf-8'}));a.download='ActiPocheLab_'+name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+$('hours').innerHTML=thresholds.map(h=>'<option>'+h+'</option>').join('')
+$('settings').onchange=render;$('find').oninput=drawLog
+$('demo').onclick=()=>load(csv(demo()),'DÉMONSTRATION · données simulées')
+$('example').onclick=()=>download(demo(),'exemple')
+$('open').onclick=()=>$('file').click()
+$('file').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{const raw=await f.text();load(/\.html?$/i.test(f.name)?fromExplorer(raw):raw,f.name)}catch(err){$('error').textContent='Import refusé. '+err.message+' Les résultats précédents restent affichés.'}e.target.value=''}
+for(let [id,name] of Object.entries({save:'scenarios',people:'participants',audit:'journal',intensity:'intensites_journalieres'}))$(id).onclick=()=>download(files?.[id],name)
+
+function agreement(rows){
+ const groups=new Map(),seen=new Set(),unit=rows[0]?.unite
+ if(!unit)throw Error('Unité manquante.')
+ for(const r of rows){
+   const id=r.participant,key=JSON.stringify([id,r.periode]),x=num(r.telephone),y=num(r.reference)
+   if(!id||!r.periode||r.unite!==unit||!Number.isFinite(x)||!Number.isFinite(y))throw Error('Vérifier les colonnes, les valeurs manquantes et l’unité commune.')
+   if(seen.has(key))throw Error('Doublon participant–période. Import annulé.')
+   seen.add(key)
+   if(!groups.has(id))groups.set(id,[])
+   groups.get(id).push([x,y])
+ }
+ const points=Array.from(groups,([id,p])=>{
+   const x=mean(p.map(r=>r[0])),y=mean(p.map(r=>r[1]))
+   return {id,n:p.length,x,y,m:(x+y)/2,d:x-y}
+ })
+ const n=points.length
+ if(n<2)throw Error('Au moins deux personnes sont nécessaires.')
+ const bias=mean(points.map(p=>p.d)),center=mean(points.map(p=>p.m))
+ const sd=Math.sqrt(points.reduce((s,p)=>s+(p.d-bias)**2,0)/(n-1))
+ const msr=2*points.reduce((s,p)=>s+(p.m-center)**2,0)/(n-1)
+ const mse=sd**2/2,msc=n*bias**2/2,den=msr+mse+2*(msc-mse)/n
+ return {points,n,unit,bias,lo:bias-1.96*sd,hi:bias+1.96*sd,icc:den>0?(msr-mse)/den:null,mae:mean(points.map(p=>Math.abs(p.d))),rmse:Math.sqrt(mean(points.map(p=>p.d**2)))}
+}
+function plot(a){
+ const xs=a.points.map(p=>p.m),ys=a.points.map(p=>p.d),left=Math.min(...xs),right=Math.max(...xs),low=Math.min(0,a.lo,...ys),high=Math.max(0,a.hi,...ys)
+ const X=x=>left===right?425:85+680*(x-left)/(right-left),Y=y=>low===high?162:290-250*(y-low)/(high-low)
+ let svg='<svg viewBox="0 0 960 360" width="100%" role="img" aria-label="Graphique de Bland et Altman"><rect x="60" y="20" width="730" height="290" fill="#f3f7f8"/>'
+ for(let i=0;i<5;i++){
+   let x=left+(right-left)*i/4,y=low+(high-low)*i/4
+   if(right!==left||!i)svg+='<text x="'+X(x)+'" y="330" text-anchor="middle">'+fmt(x)+'</text>'
+   if(high!==low||!i)svg+='<text x="54" y="'+(Y(y)+5)+'" text-anchor="end">'+fmt(y)+'</text>'
+ }
+ for(const [v,c] of [[0,'#8fa5ad'],[a.lo,'#bc6327'],[a.hi,'#bc6327'],[a.bias,'#087a76']])svg+='<path d="M60 '+Y(v)+'h730" stroke="'+c+'" stroke-width="2" stroke-dasharray="6 4"/>'
+ for(const p of a.points)svg+='<circle cx="'+X(p.m)+'" cy="'+Y(p.d)+'" r="5" fill="#164464" opacity=".8"><title>'+esc(p.id)+' · '+fmt(p.d)+'</title></circle>'
+ return svg+'<text x="805" y="65" fill="#087a76">Biais</text><text x="805" y="95" fill="#bc6327">Limites</text><text x="420" y="356" text-anchor="middle">Moyenne des deux méthodes</text></svg>'
+}
+let results
+function confusion(rows){
+ const seen=new Set(),labels=new Set(),ids=new Set(),unit=rows[0]?.unite
+ for(const r of rows){
+   const key=JSON.stringify([r.participant,r.periode])
+   if(!unit||unit!==r.unite||!r.participant||!r.periode||!r.telephone||!r.reference)throw Error('Paires incomplètes ou durées d’époque différentes.')
+   if(seen.has(key))throw Error('Doublon participant–période.')
+   seen.add(key);ids.add(r.participant);labels.add(r.telephone);labels.add(r.reference)
+ }
+ if(labels.size>30)throw Error('Plus de 30 classes. Vérifier le type de comparaison.')
+ const names=[...labels].sort(),k=names.length
+ const matrix=names.map(()=>Array(k).fill(0))
+ for(const r of rows)matrix[names.indexOf(r.reference)][names.indexOf(r.telephone)]++
+ const sum=a=>a.reduce((s,v)=>s+v,0)
+ const stats=names.map((label,i)=>{
+   const tp=matrix[i][i],actual=sum(matrix[i]),pred=sum(matrix.map(row=>row[i]))
+   return [label,actual,pred,actual?100*tp/actual:null,pred?100*tp/pred:null,actual+pred?200*tp/(actual+pred):null]
+ })
+ return {names,matrix,stats,n:ids.size,acc:100*sum(matrix.map((r,i)=>r[i]))/rows.length,unit}
+}
+function classify(rows,name){
+ const c=confusion(rows),title=['Référence ↓ / Téléphone →',...c.names]
+ $('verror').textContent=''
+ $('vsource').textContent=name+' · '+c.n+' personnes · '+rows.length+' périodes · '+c.unit
+ $('vresults').innerHTML='<div class="panel scroll"><h2>Matrice de confusion · '+fmt(c.acc)+' % d’accord global</h2>'+table(title.map(esc),c.matrix.map((r,i)=>[esc(c.names[i]),...r]))+'</div><div class="panel scroll"><h2>Résultats par classe</h2>'+table(['Classe','Observé','Prédit','Rappel (%)','Précision (%)','F1 (%)'],c.stats.map(([label,...r])=>[esc(label),...r.map(fmt)]))+'<p>Le rappel indique la part des périodes de référence retrouvées. La précision indique la part des prédictions correctes parmi les prédictions de la classe. F1 combine les deux. Les périodes sont regroupées, donc une personne enregistrée plus longtemps pèse davantage.</p></div>'
+ results=[['source','unite','accord_pct','classe','observe','predit','rappel_pct','precision_pct','f1_pct',...c.names.map(n=>'predit_'+n)],...c.stats.map((r,i)=>[name,c.unit,c.acc,...r,...c.matrix[i]])]
+}
+function validateCsv(s,name){
+ if($('kind').value==='class')return classify(parse(s,true),name)
+ const rows=parse(s,true),a=agreement(rows)
+ $('verror').textContent=''
+ $('vsource').textContent=name+' · '+a.n+' personnes · '+rows.length+' paires · '+a.unit
+ const cards=[['Biais',a.bias],['Erreur absolue moyenne',a.mae],['Racine de l’erreur quadratique',a.rmse],['ICC(A,1)',a.icc]]
+ const h=['Code','Périodes','Téléphone','Référence','Moyenne','Écart']
+ const lines=a.points.map(p=>[p.id,p.n,p.x,p.y,p.m,p.d])
+ $('vresults').innerHTML='<div class="grid">'+cards.map(([k,v])=>'<article><small>'+k+'</small><b>'+fmt(v)+'</b></article>').join('')+'</div><section class="panel"><h2>Bland–Altman · téléphone − référence</h2><p>Limites d’accord de '+fmt(a.lo)+' à '+fmt(a.hi)+' '+esc(a.unit)+' · Un point par personne</p>'+plot(a)+'</section><div class="panel scroll">'+table(h,lines.map(([id,...v])=>[esc(id),...v.map(fmt)]))+'</div>'
+ results=[[...h,'unite','biais','limite_inf','limite_sup','icc_a1','mae','rmse','source'],...lines.map(r=>[...r,a.unit,a.bias,a.lo,a.hi,a.icc,a.mae,a.rmse,name])]
+}
+const example=[['participant','periode','telephone','reference','unite'],...Array.from({length:24},(_,i)=>['APA'+(101+Math.floor(i/2)),i%2?'J2':'J1',3200+i*140+(i*157%630)-350,3200+i*140,'pas'])]
+const classes=['Assis','Debout','Marche','Non-port']
+function sample(){return $('kind').value==='class'?[example[0],...example.slice(1).map(([id,t],i)=>[id,t,classes[(i+(i%5===0?1:0))%4],classes[i%4],'60 s'])]:example}
+$('kind').onchange=()=>{
+ const cl=$('kind').value==='class'
+ $('quant').hidden=cl
+ $('method').textContent=cl?'Même durée pour chaque époque (unite = 60 s par exemple). Reprendre les mêmes libellés, accents et majuscules dans les deux colonnes.':'Chaque participant compte une fois après agrégation de ses paires.'
+ $('vsource').textContent=$('verror').textContent=$('vresults').innerHTML='';results=null
+}
+$('kind').onchange()
+$('vexample').onclick=()=>download(sample(),'paires')
+$('vdemo').onclick=()=>validateCsv(csv(sample()),'DÉMONSTRATION · données simulées')
+$('vopen').onclick=()=>$('vfile').click()
+$('vfile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{validateCsv(await f.text(),f.name)}catch(err){$('verror').textContent=err.message;$('vresults').innerHTML='';$('vsource').textContent='';results=null}e.target.value=''}
+$('vexport').onclick=()=>{if(results)download(results,'accord');else $('verror').textContent='Chargez un fichier de paires.'}
+function tab(v){$('quality').hidden=v;$('validation').hidden=!v;$('qtab').className=v?'':'btn';$('vtab').className=v?'btn':'';for(let id of ['demo','open'])$(id).hidden=v}
+$('vtab').onclick=()=>tab(true);$('qtab').onclick=()=>tab(false)
+function fromExplorer(raw){
+ // Lecture du JSON uniquement. Aucun script du fichier choisi n’est exécuté.
+ const found=raw.match(/<script\s*>\s*const\s+DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/i)
+ if(!found)throw Error('Choisissez le fichier explorateur.html généré par AccéléroAP.')
+ const rows=JSON.parse(found[1]).jours
+ if(!Array.isArray(rows)||!rows.length)throw Error('Aucune journée dans cet explorateur.')
+ return studyCSV(rows)
+}
+function studyCSV(rows){
+ const headers=['participant','date','duree_port_min','duree_enregistree_min',...metrics.map(m=>m[0])].filter(k=>rows.some(r=>k in r))
+ return csv([headers,...rows.map(r=>headers.map(k=>r[k]))])
+}
+const embedded=/*__STUDY__*/null
+if(embedded?.length){
+ $('restore').hidden=false
+ $('restore').onclick=()=>{tab(false);try{load(studyCSV(embedded),'Étude · toutes les journées avant filtres')}catch(err){$('error').textContent=err.message}}
+ $('restore').onclick()
+}else $('demo').onclick()
+
+</script></html>

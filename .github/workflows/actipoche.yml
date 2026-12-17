@@ -1,0 +1,123 @@
+# ActiPoche Lab : logiciel indépendant d'AccéléroAP, rangé dans le dossier actipoche/.
+# Ne se lance que lorsque actipoche/ (ou ce fichier) change. Compile l'appli Android et le
+# logiciel Windows, les vérifie, puis les publie dans « Releases » (version « actipoche-lab »,
+# remplacée à chaque envoi, sans toucher aux versions d'AccéléroAP).
+name: ActiPoche Lab
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "actipoche/**"
+      - ".github/workflows/actipoche.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: actipoche/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tester et compiler l'APK
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ActiPoche-Lab.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ActiPoche-Lab-Android
+          path: actipoche/android/ActiPoche-Lab.apk
+
+  verification:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: actipoche/analyse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node tests/recherche.cjs
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest tests -q
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: actipoche/analyse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt pyinstaller tzdata
+      - name: Générer les icônes Windows
+        run: |
+          npm install --no-save --ignore-scripts @resvg/resvg-js@2.6.2
+          node build-icons.cjs
+      - name: Construire ActiPoche-Lab.exe
+        run: >
+          pyinstaller --noconfirm --onefile --windowed
+          --name ActiPoche-Lab --icon actipoche/static/actipoche.ico
+          --add-data "actipoche/config_defaut.toml;actipoche"
+          --add-data "actipoche/static;actipoche/static"
+          --collect-data tzdata
+          ActiPoche_Lab.py
+      - name: Vérifier l'exécutable (analyse de données simulées, puis ouverture de la fenêtre)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\ActiPoche-Lab.exe" -ArgumentList "--test-auto", "$env:RUNNER_TEMP\test_auto.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\test_auto.log"
+          if ($p.ExitCode -ne 0) { throw "Analyse de contrôle en échec" }
+          $p = Start-Process -FilePath "dist\ActiPoche-Lab.exe" -ArgumentList "--test-gui", "$env:RUNNER_TEMP\test_gui.log" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\test_gui.log"
+          if ($p.ExitCode -ne 0) { throw "Ouverture de la fenêtre en échec" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ActiPoche-Lab-windows
+          path: actipoche/analyse/dist/ActiPoche-Lab.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ActiPoche-Exemples
+          path: ${{ runner.temp }}/ActiPoche-Exemples
+          if-no-files-found: error
+
+  publier:
+    needs: [android, verification, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ActiPoche-Lab-Android
+      - uses: actions/download-artifact@v4
+        with:
+          name: ActiPoche-Lab-windows
+      - name: Publier dans « Releases » (version actipoche-lab)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum ActiPoche-Lab.apk ActiPoche-Lab.exe | tee SHA256.txt
+          gh release delete actipoche-lab --yes --cleanup-tag || true
+          gh release create actipoche-lab ActiPoche-Lab.apk ActiPoche-Lab.exe SHA256.txt \
+            --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "ActiPoche Lab – version de test" \
+            --notes "Compilé automatiquement depuis le dossier actipoche/ (commit ${GITHUB_SHA::7}). Logiciel indépendant d'AccéléroAP : appli Android fr.lapec.actipochelab, installable à côté d'AccéléroAP ; ActiPoche-Lab.exe range ses résultats dans Documents/ActiPocheLab. APK de développement (clé de test), EXE non signé."

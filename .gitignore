@@ -14,3 +14,12 @@ __pycache__/
 donnees*/
 resultats*/
 *.zip
+# ActiPoche Lab (dossier actipoche/)
+actipoche/android/.gradle/
+actipoche/android/build/
+actipoche/android/app/build/
+actipoche/android/local.properties
+actipoche/android/.idea/
+actipoche/analyse/build/
+actipoche/analyse/dist/
+actipoche/analyse/node_modules/
