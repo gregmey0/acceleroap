@@ -25,6 +25,10 @@ def dictionary_frame(cfg: dict) -> pd.DataFrame:
     rows = [
         ("participant", "", "Identifiant saisi dans l'appli", ""),
         ("date", "AAAA-MM-JJ", "Jour (heure locale du fuseau enregistré par l'appli)", ""),
+        ("appareil", "", "Origine des données : « téléphone » (appli AccéléroAP) ou modèle et n° du capteur Axivity (.cwa). "
+         f"Pour un capteur Axivity porté à la {cfg['axivity']['emplacement']}, les seuils ENMO sont ceux du jeu "
+         f"« {cfg['axivity']['seuils_poignet'] if cfg['axivity']['emplacement'] == 'poignet' else cfg['axivity']['seuils_hanche']} », "
+         "sans règle « téléphone posé » ni posture", ""),
         ("duree_enregistree_min", "min", "Minutes avec données dans la période analysée", ""),
         ("duree_sans_donnees_min", "min", "Minutes sans données exploitables (moins de la moitié des mesures attendues) pendant les enregistrements lancés par le participant, y compris quand le téléphone a fermé l'appli avant sa reprise ; le temps entre un arrêt volontaire et un nouveau démarrage n'est pas compté", ""),
         ("duree_port_min", "min", "Minutes portées (données présentes, hors non-port, dans la période)", ""),

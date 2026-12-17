@@ -7,6 +7,9 @@ Format (version 1), voir docs/format_export.md :
     <racine>/AAAA-MM-JJ/session_<debut_ms>.json  une entrée par enregistrement
     <racine>/AAAA-MM-JJ/epochs_60s.csv           calculs faits sur le téléphone
     <racine>/AAAA-MM-JJ/pas_compteur.csv         compteur de pas matériel (cumul)
+
+Les fichiers .cwa des capteurs Axivity AX3 / AX6 sont aussi acceptés (voir axivity.py) :
+ils donnent le même objet ExportData, avec meta["source"] = "axivity".
 """
 from __future__ import annotations
 
@@ -146,8 +149,23 @@ def _parse_raw(data: bytes, name: str) -> RawChunk | None:
     return RawChunk(t_ms=t, xyz_mg=xyz.astype(np.float32), name=name, complete=complete)
 
 
-def read_export(path: str | Path) -> list[ExportData]:
-    """Lit un export (zip ou dossier). Un zip peut contenir plusieurs participants."""
+def _axivity_tz(cfg: dict | None) -> str:
+    return ((cfg or {}).get("axivity") or {}).get("fuseau") or "Europe/Paris"
+
+
+def is_cwa(path: str | Path) -> bool:
+    p = Path(path)
+    return p.is_file() and p.suffix.lower() == ".cwa"
+
+
+def read_export(path: str | Path, cfg: dict | None = None) -> list[ExportData]:
+    """Lit un export (zip ou dossier) ou un fichier Axivity .cwa.
+
+    Un zip peut contenir plusieurs participants.
+    """
+    if is_cwa(path):
+        from .axivity import read_cwa
+        return [read_cwa(path, _axivity_tz(cfg))]
     src = _Source(Path(path))
     try:
         metas = [n for n in src.names() if PurePosixPath(n).name == "meta.json"]
@@ -189,8 +207,11 @@ def read_export(path: str | Path) -> list[ExportData]:
         src.close()
 
 
-def peek_export(path: str | Path) -> list[tuple[str, list[str]]]:
+def peek_export(path: str | Path, cfg: dict | None = None) -> list[tuple[str, list[str]]]:
     """Lecture rapide d'un export (sans le signal) : [(participant, [dates])]."""
+    if is_cwa(path):
+        from .axivity import peek_cwa
+        return [peek_cwa(path, _axivity_tz(cfg))]
     src = _Source(Path(path))
     try:
         out = []
@@ -215,11 +236,13 @@ def peek_export(path: str | Path) -> list[tuple[str, list[str]]]:
 
 
 def find_exports(folder: str | Path) -> list[Path]:
-    """Repère les exports dans un dossier : fichiers .zip et dossiers contenant meta.json."""
+    """Repère les exports dans un dossier : fichiers .zip, dossiers contenant meta.json et
+    fichiers Axivity .cwa."""
     folder = Path(folder)
     if folder.is_file():
         return [folder]
     found: list[Path] = sorted(folder.rglob("*.zip"))
+    found += sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".cwa")
     for meta in sorted(folder.rglob("meta.json")):
         # ignorer les dossiers situés à l'intérieur d'un autre export déjà trouvé
         found.append(meta.parent)
@@ -253,8 +276,10 @@ def concat_raw(day: DayData) -> tuple[np.ndarray, np.ndarray]:
     """Concatène, trie et dédoublonne les échantillons bruts d'une journée."""
     if not day.raw:
         return np.zeros(0, np.int64), np.zeros((0, 3), np.float32)
-    t = np.concatenate([c.t_ms for c in day.raw])
-    xyz = np.concatenate([c.xyz_mg for c in day.raw])
+    parts = [c.load() if hasattr(c, "load") else (c.t_ms, c.xyz_mg) for c in day.raw]
+    t = np.concatenate([p[0] for p in parts])
+    xyz = np.concatenate([p[1] for p in parts])
+    del parts
     order = np.argsort(t, kind="stable")
     t, xyz = t[order], xyz[order]
     keep = np.ones(len(t), bool)

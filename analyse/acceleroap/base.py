@@ -120,9 +120,9 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
                 file_part[key] = [x for x in known[key][1].split("|") if x]
                 continue
             try:
-                info = peek_export(p)
+                info = peek_export(p, cfg)
             except Exception as e:  # archive illisible (envoi interrompu…)
-                log(f"  archive ignorée ({p.name}) : {e}")
+                log(f"  fichier ignoré ({p.name}) : {e}")
                 continue
             parts = [pid for pid, _ in info]
             dates = sorted({d for _, ds in info for d in ds})
@@ -154,7 +154,7 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
                 continue
             exports = []
             for f in files:
-                exports.extend(e for e in read_export(f) if e.participant == pid)
+                exports.extend(e for e in read_export(f, cfg) if e.participant == pid)
             merged = merge_exports(exports)
             if pid not in merged:
                 continue

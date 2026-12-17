@@ -41,6 +41,17 @@ def validate(cfg: dict) -> None:
             f"Jeu de seuils ENMO inconnu : {jeu!r}. "
             f"Disponibles : {', '.join(cfg['seuils_enmo'])}"
         )
+    ax = cfg["axivity"]
+    if ax["emplacement"] not in ("hanche", "poignet"):
+        raise ValueError("axivity.emplacement doit valoir 'hanche' ou 'poignet'")
+    for key in ("seuils_hanche", "seuils_poignet"):
+        if ax[key] not in cfg["seuils_enmo"]:
+            raise ValueError(f"axivity.{key} : jeu de seuils inconnu ({ax[key]!r})")
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(ax["fuseau"])
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"axivity.fuseau : fuseau horaire inconnu ({ax['fuseau']!r})") from e
     if cfg["epoques"]["classification_s"] not in (5, 60):
         raise ValueError("epoques.classification_s doit valoir 5 ou 60")
     if cfg["periode"]["mode"] not in ("enregistrement", "horaires"):

@@ -79,7 +79,7 @@ def _request(url: str, user: str, password: str, method: str = "GET", data: byte
 
 
 def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
-    """Liste les archives .zip du dossier (premier niveau)."""
+    """Liste les archives .zip (et fichiers Axivity .cwa) du dossier (premier niveau)."""
     url = normalize_url(webdav_url).rstrip("/") + "/"
     with _request(url, user, password, "PROPFIND", PROPFIND_BODY.encode(),
                   {"Depth": "1", "Content-Type": "application/xml; charset=utf-8"}) as r:
@@ -88,7 +88,7 @@ def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
     for resp in root.findall("d:response", NS):
         href = resp.findtext("d:href", default="", namespaces=NS)
         name = urllib.parse.unquote(href.rstrip("/").split("/")[-1])
-        if not name.lower().endswith(".zip"):
+        if not name.lower().endswith((".zip", ".cwa")):
             continue
         prop = resp.find("d:propstat/d:prop", NS)
         if prop is None or prop.find("d:resourcetype/d:collection", NS) is not None:

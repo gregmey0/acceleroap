@@ -18,10 +18,12 @@ def main(argv=None) -> int:
                                  description="Analyse des exports de l'appli AccéléroAP")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    a = sub.add_parser("analyser", help="analyser un dossier d'exports (.zip ou dossiers)")
-    a.add_argument("exports", help="dossier contenant les exports, ou un fichier .zip")
+    a = sub.add_parser("analyser", help="analyser un dossier d'exports (.zip, dossiers ou .cwa Axivity)")
+    a.add_argument("exports", help="dossier contenant les exports, ou un fichier .zip ou .cwa")
     a.add_argument("-s", "--sortie", default="resultats_acceleroap", help="dossier de sortie")
     a.add_argument("-c", "--config", default=None, help="fichier de paramètres .toml")
+    a.add_argument("--axivity", choices=["hanche", "poignet"], default=None,
+                   help="emplacement des capteurs Axivity (.cwa) ; sinon [axivity] de la configuration")
 
     b = sub.add_parser("base", help="mettre à jour la base d'étude à partir du dossier de dépôt")
     b.add_argument("depot", nargs="?", default=None,
@@ -34,6 +36,8 @@ def main(argv=None) -> int:
                    help="fichier de la base (créé s'il n'existe pas)")
     b.add_argument("-c", "--config", default=None, help="fichier de paramètres .toml")
     b.add_argument("--tout", action="store_true", help="tout recalculer")
+    b.add_argument("--axivity", choices=["hanche", "poignet"], default=None,
+                   help="emplacement des capteurs Axivity (.cwa) ; sinon [axivity] de la configuration")
 
     c = sub.add_parser("config", help="écrire un fichier de paramètres modifiable")
     c.add_argument("fichier", nargs="?", default="parametres_acceleroap.toml")
@@ -61,6 +65,8 @@ def main(argv=None) -> int:
         return 0
     from .config import load_config
     cfg = load_config(args.config)
+    if getattr(args, "axivity", None):
+        cfg["axivity"]["emplacement"] = args.axivity
     if args.cmd == "base":
         from pathlib import Path
         from .base import update_database

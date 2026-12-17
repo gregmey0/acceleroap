@@ -1,5 +1,9 @@
 # AccéléroAP
 
+> Ce dépôt contient deux logiciels indépendants : **AccéléroAP** (ce document, dossiers
+> `android/`, `analyse/`, `docs/`) et **ActiPoche Lab** (dossier [`actipoche/`](actipoche/README.md)).
+> Ils ne partagent aucun fichier : une modification de l'un ne change pas l'autre.
+
 Mesure de l'activité physique au travail avec l'accéléromètre du téléphone.
 
 * **`android/`** : l'appli Android. Elle enregistre le signal brut pendant la journée,
@@ -171,6 +175,27 @@ comparaison ; âge, taille, poids et IMC des variables décrivant l'échantillon
 naissance et les remarques ne sont jamais copiées dans l'explorateur. La fiche contient des
 données personnelles : gardez-la avec la base, dans un dossier auquel vous seul avez accès.
 
+### Capteurs Axivity AX3 / AX6 (fichiers .cwa)
+
+L'outil lit aussi les enregistrements des capteurs de recherche Axivity, par exemple pour
+comparer le téléphone à un capteur de référence (voir `docs/protocole_validation.md`) :
+
+* placez les fichiers `.cwa` dans le dossier des archives (avec ou sans archives de
+  téléphones), ou dans le dépôt Nextcloud ;
+* **renommez chaque fichier avec le code du participant** (`89917_0000000000.cwa` →
+  `ABC123.cwa`) ; un nom laissé tel qu'OmGui l'a créé donne le code `AX3_<n° du capteur>` ;
+* indiquez dans la fenêtre où le capteur était porté (**hanche** ou **poignet**), ou dans
+  la section `[axivity]` du fichier de paramètres, ou avec `--axivity poignet`.
+
+Pour ces fichiers, la chaîne de calcul est la même que pour les téléphones (30 Hz,
+autocalibration, ENMO, MAD, non-port, pas, bouts, intensity gradient, MX), sauf trois
+points : le jeu de seuils ENMO suit l'emplacement déclaré (`hanche_hildebrand` ou
+`poignet_hildebrand` par défaut), la règle « téléphone posé » et la posture assis/debout
+sont désactivées. La colonne `appareil` indique l'origine de chaque journée. L'horloge du
+capteur (réglée par OmGui à l'heure de l'ordinateur, sans changement d'heure ensuite) est
+lue dans le fuseau `[axivity] fuseau`. La détection des pas a été réglée pour un téléphone
+en poche : elle reste plausible pour un capteur à la hanche, pas au poignet.
+
 ### Installation avec Python (Windows, Mac, Linux)
 
 Python 3.10 ou plus récent :
@@ -278,8 +303,8 @@ fin d'étude.
 
 ### Étapes de l'analyse
 
-1. Lecture et fusion des exports. Les fichiers interrompus par un arrêt brutal sont
-   récupérés.
+1. Lecture et fusion des exports (et des fichiers Axivity .cwa). Les fichiers interrompus
+   par un arrêt brutal sont récupérés.
 2. Rééchantillonnage sur une grille commune à 30 Hz, sans interpolation à travers les trous
    de plus de 1 s.
 3. Autocalibration sur la gravité (van Hees 2014), appliquée seulement si elle améliore

@@ -53,6 +53,7 @@ def default_settings() -> dict:
         "resultats": str(doc / "resultats"),
         "config": "",
         "participants": "",
+        "axivity_emplacement": "hanche",
     }
 
 
@@ -97,6 +98,8 @@ def run_job(s: dict, password: str | None = None, full: bool = False, log=print)
     cfg = load_config(s.get("config") or None)
     if s.get("participants"):
         cfg["sorties"]["fichier_participants"] = s["participants"]
+    if s.get("axivity_emplacement") in ("hanche", "poignet"):
+        cfg["axivity"]["emplacement"] = s["axivity_emplacement"]
     if s["sortie"] == "base":
         if not s.get("base"):
             raise ValueError("Choisissez le fichier de la base de l'étude.")
@@ -120,7 +123,7 @@ def run_job(s: dict, password: str | None = None, full: bool = False, log=print)
         sync_folder(s["webdav"], s["utilisateur"], password or "", depot, log=log)
     else:
         if not s.get("dossier"):
-            raise ValueError("Choisissez le dossier qui contient les archives .zip.")
+            raise ValueError("Choisissez le dossier qui contient les archives .zip (ou les fichiers .cwa).")
         depot = Path(s["dossier"])
         if not depot.exists():
             raise ValueError(f"Dossier introuvable : {depot}")
@@ -201,7 +204,8 @@ class App:
         f1 = ttk.LabelFrame(main, text=" 1. Données à analyser ", padding=8)
         f1.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         f1.columnconfigure(1, weight=1)
-        ttk.Radiobutton(f1, text="Un dossier de mon ordinateur contenant les archives .zip envoyées par les téléphones",
+        ttk.Radiobutton(f1, text="Un dossier de mon ordinateur contenant les archives .zip envoyées par les téléphones "
+                                 "(et/ou des fichiers Axivity .cwa)",
                         variable=self.v["source"], value="dossier",
                         command=self._refresh).grid(row=0, column=0, columnspan=3, sticky="w")
         self.e_dossier = ttk.Entry(f1, textvariable=self.v["dossier"])
@@ -222,6 +226,13 @@ class App:
                        "suivie de /AcceleroAP_depot. Le mot de passe d'application est demandé à "
                        "chaque lancement et n'est jamais enregistré.").grid(
             row=5, column=0, columnspan=3, sticky="w", padx=(24, 4))
+        fax = ttk.Frame(f1)
+        fax.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(fax, text="Capteurs Axivity (.cwa), s'il y en a, portés à la :").pack(side="left")
+        for val, lab in (("hanche", "hanche"), ("poignet", "poignet")):
+            ttk.Radiobutton(fax, text=lab, value=val,
+                            variable=self.v["axivity_emplacement"]).pack(side="left", padx=(8, 0))
+        ttk.Label(fax, foreground="#555", text="  (choisit les seuils d'intensité ; sans effet sur les téléphones)").pack(side="left")
 
         # 2. Résultats
         f2 = ttk.LabelFrame(main, text=" 2. Résultats ", padding=8)
@@ -337,7 +348,7 @@ class App:
 
     def _pick_folder(self):
         from tkinter import filedialog
-        d = filedialog.askdirectory(title="Dossier contenant les archives .zip",
+        d = filedialog.askdirectory(title="Dossier contenant les archives .zip ou les fichiers .cwa",
                                     initialdir=self.v["dossier"].get() or str(Path.home()))
         if d:
             self.v["dossier"].set(d)

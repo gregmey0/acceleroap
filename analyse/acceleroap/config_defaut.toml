@@ -114,6 +114,21 @@ sasaki_modere = 2690
 sasaki_vigoureux = 6167
 sasaki_tres_vigoureux = 9643
 
+[axivity]
+# Fichiers .cwa des capteurs Axivity AX3 / AX6, placés avec les archives des téléphones
+# (même dossier, ou dossier de dépôt Nextcloud). Pour ces fichiers seulement :
+#  * la règle « téléphone posé » et la posture assis/debout sont désactivées ;
+#  * le jeu de seuils ENMO dépend de l'emplacement du capteur ;
+#  * le code du participant est le nom du fichier (renommez 89917_0000000000.cwa en
+#    ABC123.cwa) ; un nom laissé tel qu'OmGui l'a créé donne « AX3_<n° du capteur> ».
+emplacement = "hanche"               # "hanche" ou "poignet"
+seuils_hanche = "hanche_hildebrand"  # jeu de [seuils_enmo] utilisé si emplacement = "hanche"
+seuils_poignet = "poignet_hildebrand"
+# L'horloge du capteur est réglée à l'heure de l'ordinateur lors de la programmation (OmGui)
+# et ne suit pas les changements d'heure : elle est lue avec le décalage de ce fuseau au début
+# de l'enregistrement ; les journées sont ensuite découpées à l'heure locale réelle.
+fuseau = "Europe/Paris"
+
 [nextcloud]
 # Récupération directe des archives (commande « base » sans dossier synchronisé).
 # webdav : adresse WebDAV du dossier de dépôt, visible dans Nextcloud :

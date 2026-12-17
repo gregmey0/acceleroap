@@ -1,6 +1,7 @@
 """Chaîne d'analyse complète : exports de l'appli -> tableaux et rapports."""
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import math
@@ -59,8 +60,35 @@ def _use_posture(meta: dict, cfg: dict) -> bool:
     return str(meta.get("emplacement_telephone", "")).lower() == "poche_avant"
 
 
+def sensor_config(meta: dict, cfg: dict) -> dict:
+    """Paramètres effectifs pour ce participant.
+
+    Données d'un capteur Axivity (.cwa) : la règle « téléphone posé » et la posture (propres
+    au téléphone en poche) sont coupées, et le jeu de seuils ENMO suit l'emplacement du
+    capteur déclaré dans [axivity]. Données de téléphone : paramètres inchangés.
+    """
+    if meta.get("source") != "axivity":
+        return cfg
+    ax = cfg["axivity"]
+    c = copy.deepcopy(cfg)
+    c["non_port"]["regle_telephone_pose"] = False
+    c["posture"]["active"] = False
+    c["intensite"]["jeu_enmo"] = ax["seuils_poignet"] if ax["emplacement"] == "poignet" else ax["seuils_hanche"]
+    return c
+
+
+def device_label(meta: dict) -> str:
+    if meta.get("source") == "axivity":
+        return f"{meta.get('fabricant', 'Axivity')} {meta.get('modele', '')}".strip()
+    return "téléphone"
+
+
 def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
     meta = exp.meta
+    cfg = sensor_config(meta, cfg)
+    if meta.get("source") == "axivity":
+        meta = {**meta, "emplacement_telephone": f"capteur ({cfg['axivity']['emplacement']})",
+                "seuils_enmo": cfg["intensite"]["jeu_enmo"]}
     pid = exp.participant
     tz = ZoneInfo(meta.get("fuseau") or "Europe/Paris")
     fs = cfg["signal"]["frequence_hz"]
@@ -133,6 +161,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         row = {
             "participant": pid,
             "date": date,
+            "appareil": device_label(meta),
             "jour_semaine": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
                              "dimanche"][dt_date.weekday()],
             **summary,
@@ -183,7 +212,7 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
         raise SystemExit(f"Aucun export trouvé dans {input_path}")
     exports = []
     for p in paths:
-        exports.extend(read_export(p))
+        exports.extend(read_export(p, cfg))
     merged = merge_exports(exports)
     log(f"{len(paths)} export(s), {len(merged)} participant(s)")
     if cfg["comptes"]["actif"] and not AGCOUNTS_OK:

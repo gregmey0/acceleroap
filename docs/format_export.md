@@ -97,3 +97,12 @@ Depuis la version 1.2 de l'appli, le fichier de session est réécrit toutes les
 | `mise_a_jour_ms` | heure de la dernière écriture du fichier |
 
 `meta.json` contient aussi `etat_telephone`, au moment de l'export.
+
+## Fichiers Axivity (.cwa)
+
+L'outil d'analyse accepte aussi, à côté des archives, les fichiers `.cwa` des capteurs
+Axivity AX3 / AX6 (format Open Movement : en-tête « MD », blocs « AX » de 512 octets, codage
+compressé 3 × 10 bits ou entiers 16 bits). Ils sont convertis en mg et en temps universel,
+puis suivent la même chaîne que les archives (`analyse/acceleroap/axivity.py`). Le code du
+participant est le nom du fichier.
+
