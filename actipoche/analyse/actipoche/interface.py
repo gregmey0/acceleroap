@@ -65,12 +65,27 @@ def load_settings() -> dict:
     return s
 
 
+def study_key(s):
+    return s.get('base' if s.get('sortie')=='base' else 'resultats','')
+
+
+def recent_studies():
+    try:
+        data=json.loads(_settings_path().with_name('etudes.json').read_text(encoding='utf8'))
+        return [v for v in data if isinstance(v,dict) and study_key(v)] if isinstance(data,list) else []
+    except (OSError,ValueError):
+        return []
+
+
 def save_settings(s: dict) -> None:
     keep = {k: s.get(k, "") for k in default_settings()}
     try:
         p = _settings_path()
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(keep, indent=1, ensure_ascii=False), encoding="utf-8")
+        if study_key(keep):
+            recent=[keep]+[v for v in recent_studies() if study_key(v)!=study_key(keep)]
+            p.with_name('etudes.json').write_text(json.dumps(recent[:20],ensure_ascii=False),encoding='utf8')
     except OSError:
         pass
 
@@ -90,11 +105,36 @@ def open_path(p: str | Path) -> None:
 # Traitements (sans interface graphique : testables et utilisés par la fenêtre)
 # --------------------------------------------------------------------------
 
+def cloud_diff(files, folder):
+    from .nextcloud import STATE
+    marker=folder/STATE
+    state=json.loads(marker.read_text(encoding='utf8')) if marker.is_file() else {}
+    rows=[]
+    for item in files:
+        name=item['nom']
+        if Path(name).name!=name:
+            raise ValueError("Nom d’archive invalide")
+        path=folder/name
+        status='Nouveau'
+        if path.is_file():
+            status='À jour' if (state.get(name)==item['etag'] and path.stat().st_size==item['taille']) else 'À actualiser'
+        rows.append(dict(item,etat=status))
+    names={f['nom'] for f in files}
+    if folder.is_dir():
+        for path in folder.iterdir():
+            if path.is_file() and path.suffix.lower()=='.zip' and path.name not in names:
+                rows.append(dict(nom=path.name,taille=path.stat().st_size,etat='Local seul'))
+    return sorted(rows,key=lambda x:(x['etat']=='À jour',x['nom'].casefold()))
+
+
 def preview_cloud(s: dict, password: str, log=print) -> dict:
     from .nextcloud import list_zips
     log("Lecture de la liste des archives Nextcloud…")
     files = list_zips(s["webdav"].strip(), s["utilisateur"].strip(), password)
-    return {"preview": sorted(files, key=lambda item: item["nom"].casefold())}
+    if not study_key(s):
+        raise ValueError("Choisissez la destination de l’analyse.")
+    folder=Path(s['base']).parent if s['sortie']=='base' else Path(s['resultats'])
+    return {"preview":cloud_diff(files,folder/'archives_recues')}
 
 
 def run_job(s: dict, password: str | None = None, full: bool = False, log=print) -> dict:
@@ -276,7 +316,7 @@ class App:
                        "chaque lancement et n'est jamais enregistré.").grid(
             row=5, column=0, columnspan=3, sticky="w", padx=(24, 4))
 
-        self.b_cloud = ttk.Button(f1, text="Voir les ZIP du cloud", command=self._preview)
+        self.b_cloud = ttk.Button(f1, text="Comparer les ZIP", command=self._preview)
         self.b_cloud.grid(row=4, column=2, **pad)
 
         # 2. Résultats
@@ -590,16 +630,20 @@ class App:
             window.title("ActiPoche Lab · Archives Nextcloud")
             window.geometry("760x420")
             files = out["preview"]
-            ttk.Label(window, text=f"{len(files)} ZIP dans ce dossier (hors sous-dossiers). "
-                      "Aucune archive téléchargée.").pack(pady=8)
-            ttk.Label(window, text="Fermez cette fenêtre puis choisissez Lancer l’analyse pour récupérer les archives.").pack()
+            from collections import Counter
+            counts=Counter(x['etat'] for x in files)
+            ttk.Label(window,text="    ·    ".join(f"{k} ({counts[k]})" for k in
+                ('Nouveau','À actualiser','À jour','Local seul'))).pack(pady=8)
+            ttk.Label(window,text="Aperçu sans modification. L’analyse téléchargera les ZIP nouveaux ou modifiés. "
+                "Les ZIP locaux absents du cloud resteront inclus. Vérifiez le dossier si vous avez changé d’étude.",
+                wraplength=680).pack()
             box = tk.Text(window, wrap="none", height=12)
             bar = ttk.Scrollbar(window, command=box.yview)
             box.configure(yscrollcommand=bar.set)
             bar.pack(side="right", fill="y")
             box.pack(fill="both", expand=True, padx=8, pady=8)
             for item in files:
-                box.insert("end", f"{item['taille']/1048576:8.2f} Mo   {item['nom']}\n")
+                box.insert("end", f"{item['etat']:<14} {item['taille']/1048576:8.2f} Mo   {item['nom']}\n")
             box.configure(state="disabled")
             out = self.outputs
         self.outputs = out or {}
