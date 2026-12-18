@@ -115,7 +115,8 @@ def analyse_participant(exp, cfg: dict, log=print, *, keep_short=False) -> Parti
         m = de.minutes
         m["t_local"] = pd.to_datetime(m["t_ms"], unit="ms", utc=True).dt.tz_convert(tz)
         m["telephone_pose"] = False if is_cwa else phone_down_minutes(m, cfg, floor)
-        m["non_port"] = nonwear_minutes(m, cfg) | m["telephone_pose"].to_numpy()
+        m["non_port_general"] = nonwear_minutes(m, cfg)
+        m["non_port"] = m["non_port_general"].to_numpy() | m["telephone_pose"].to_numpy()
         m["periode"] = _period_mask(m["t_local"], cfg)
         m["pas_compteur"] = hw_steps_per_minute(day.hw_steps, d0, de.n_minutes)
         if cfg["comptes"]["actif"] and AGCOUNTS_OK:
@@ -315,3 +316,4 @@ def _reliability(sessions: list[dict], meta: dict) -> dict:
 
 def _safe(name: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name) or "participant"
+
