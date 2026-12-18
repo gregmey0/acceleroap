@@ -138,8 +138,40 @@ def paired_day(pid,date,phone,belt,cfg,minimum):
     return base,minutes,h
 
 
+def daily_view(pid,date,phone,belt,cfg,minimum,row,minute):
+    """Deux masques appariés. La détection générale de non-port reste prioritaire."""
+    from copy import copy
+    m=phone.minutes.get(date)
+    alternate=None
+    marked=set()
+    if m is not None and 'telephone_pose' in m and m.telephone_pose.any():
+        proposed=m.telephone_pose & m.has_data & m.periode & ~m.non_port_general
+        if proposed.any():
+            other=copy(phone)
+            clone=m.copy()
+            clone['non_port']=clone.non_port_general
+            clone['valide']=clone.valide | proposed
+            other.minutes={date:clone}
+            alt,full,_=paired_day(pid,date,other,belt,cfg,minimum)
+            if alt['commun_min']>row['commun_min']:
+                minute=full
+                alternate={k:v for k,v in alt.items() if k in ('commun_min','port_telephone_min') or
+                           any(k==key+'_'+suffix for key in LABELS for suffix in ('telephone','ceinture','ecart'))}
+                marked=set(m.loc[proposed,'t_local'].dt.strftime('%Y-%m-%d %H:%M'))
+    trace=[]
+    if minute is not None:
+        clock=pd.to_datetime(minute.minute)
+        data=pd.DataFrame({'minute':clock.dt.hour*60+clock.dt.minute,'pose':minute.minute.isin(marked).astype(int)})
+        for key in ('enmo_mg','pas','mad_mg','classe_enmo'):
+            for side in SIDES:
+                data[key+'_'+side]=minute[key+'_'+side]
+        trace=json.loads(data.to_json(orient='values',double_precision=4))
+    return dict(trace=trace,avec_pose=alternate,pose_min=len(trace)-row['commun_min'])
+
+
 def compare(results,out,cfg,minimum,links,log=print):
     days,profiles,conf=[],[],[]
+    details=[]
     path=out/'minutes_communes.csv'
     first=True
     for pid,(file,offset) in sorted(links.items()):
@@ -148,6 +180,7 @@ def compare(results,out,cfg,minimum,links,log=print):
             row,minute,h=paired_day(pid,date,p,b,cfg,minimum)
             row.update(correction_ceinture_s=offset,capteur=b.meta['source_capteur'])
             days.append(row)
+            details.append(daily_view(pid,date,p,b,cfg,minimum,row,minute))
             if minute is None:
                 continue
             profiles.append(h)
@@ -186,6 +219,7 @@ def compare(results,out,cfg,minimum,links,log=print):
                 for cell in ws['B']:
                     cell.data_type='s'
     tables['all_conf'] = pd.DataFrame(all_conf)
+    tables['daily_details'] = details
     return tables
 
 
