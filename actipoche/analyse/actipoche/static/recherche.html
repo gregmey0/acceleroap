@@ -25,7 +25,7 @@ header small{color:#d5daf5;font-size:11px}body{font-family:"Segoe UI",system-ui,
 <p>Pour de nouvelles archives ZIP, ouvrez le logiciel Windows AccéléroAP ou ActiPoche Lab. Choisissez la source Nextcloud et utilisez l’adresse WebDAV du dossier contenant les ZIP avec votre identifiant et votre mot de passe d’application. Le lien de dépôt du téléphone sert uniquement à envoyer les fichiers.</p>
 <p>Choisissez une sortie de test séparée, lancez l’analyse puis ouvrez le nouveau fichier explorateur.html ici. Autre possibilité, synchronisez les ZIP sur l’ordinateur et choisissez ce dossier comme source dans le logiciel Windows.</p></details><p></p>
 <div id="error" role="alert"></div>
-<div class="panel row" id="settings"><label>Indicateur<select id="metric"></select></label><label id="modeLabel">Unité de l’indicateur<select id="mode"><option value="pct">% du temps de port</option><option value="min">Minutes par jour</option></select></label><label>Port minimum (h)<select id="hours"></select></label><label>Jours minimum<input id="days" type=number min=1 max=999 value=1></label><label>Port / durée prévue (%)<input id="pct" type=number min=0 max=100 value=0></label><label>Durée prévue (h)<input id="target" type=number min=0.1 max=24 step=0.1 value=8></label></div>
+<div class="panel row" id="settings"><label>Indicateur<select id="metric"></select></label><label id="modeLabel">Unité de l’indicateur<select id="mode"><option value="pct">% du temps de port</option><option value="min">Minutes par jour</option></select></label><label>Port minimum (min)<input type="number" min="1" max="1440" step="1" value="240" id="minutesLimit"></label><label>Jours minimum<input id="days" type=number min=1 max=999 value=1></label><label>Port / durée prévue (%)<input id="pct" type=number min=0 max=100 value=0></label><label>Durée prévue (min)<input id="target" type=number min=1 max=1440 step=1 value=480></label></div>
 <div id="cards" class="grid"></div>
 <section class="panel"><h2>Intensité de l’activité · ENMO</h2>
 <p id="basis"></p><div class="scroll" id="levels"></div>
@@ -42,7 +42,7 @@ header small{color:#d5daf5;font-size:11px}body{font-family:"Segoe UI",system-ui,
 <button id="example">Exemple CSV simulé</button>
 <p>Contrôles communs : code, date, doublons, port entre 0 et 1 440 min (zéro exclu), cohérence avec la durée enregistrée si renseignée, indicateur disponible et plausible. Le temps de faible activité est temps_sedentaire_min divisé par le port. Le temps assis à faible activité utilise temps_sed_assis_min et suppose une posture estimable. Aucun seuil d’intensité n’est recalculé. La posture déduite du téléphone reste à valider.</p>
 <p>La durée prévue est une hypothèse uniforme sur tous les jours. À 0 %, ce filtre est désactivé. Pour des horaires variables, laisser 0 %. Les heures de travail doivent déjà être délimitées en amont. Les jours absents du fichier ne peuvent pas être comptés. Le champ jour_valide d’origine est ignoré pour pouvoir tester des règles différentes.</p>
-<p>Moyenne arithmétique des valeurs journalières par personne, puis moyenne des personnes. La colonne commune conserve les personnes éligibles à 8 h et recalcule leur moyenne avec les jours de chaque scénario. L’écart compare les mêmes personnes au scénario 4 h. Les chiffres sont descriptifs. Fixez la règle principale avant l’analyse et documentez les variantes.</p></details>
+<p>Moyenne arithmétique des valeurs journalières par personne, puis moyenne des personnes. La colonne commune conserve les personnes éligibles au seuil le plus élevé et recalcule leur moyenne avec les jours de chaque scénario. L’écart compare les mêmes personnes au scénario 4 h. Les chiffres sont descriptifs. Fixez la règle principale avant l’analyse et documentez les variantes.</p></details>
 </div><footer>ActiPoche Lab · Atelier de recherche 1.2 · Les exports contiennent les codes des participants. Conservez-les dans un espace protégé.</footer></main>
 <script>
 const $=id=>document.getElementById(id),esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'),fmt=x=>Number.isFinite(x)?x.toLocaleString('fr-FR',{maximumFractionDigits:2}):'—',mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:null
@@ -65,7 +65,7 @@ return {id,d:d||r.date,k,w,x,y:f?x*f/w:x,bad:!id||!d,err:!(w>0&&w<=1440)||!!r.du
 return a.map(r=>({...r,status:r.bad?0:counts.get(r.k)>1?1:r.err?2:r.missing?3:7}))}
 function scenario(a,h,min,coverage){
 let groups=new Map(),values=new Map(),days=0,flow=reasons.map(()=>0)
-let log=a.map(r=>{let status=r.status<7?r.status:r.w<h*60?4:r.w+1e-8<coverage?5:7
+let log=a.map(r=>{let status=r.status<7?r.status:r.w+1e-8<h*60?4:r.w+1e-8<coverage?5:7
 if(status===7){if(!groups.has(r.id))groups.set(r.id,[]);groups.get(r.id).push(r.y)}
 return {...r,status}})
 for(let [id,v] of groups)if(v.length>=min){values.set(id,mean(v));days+=v.length}
@@ -107,7 +107,7 @@ function showLevels(s,min,meta,base){
   const pct=avg(1),minutes=avg(0)
   return [names[j],pct==null?'—':'<em><i style="background:'+colors[j]+';width:'+pct+'%"></i></em>'+fmt(pct)+' %',fmt(minutes),eligible.reduce((a,g)=>a+g.length,0)+' / '+rows.length,eligible.length]
  })
- $('basis').textContent='Journées retenues pour un port d’au moins '+s.h+' h. Le tiret indique une valeur indisponible. Le minimum de '+min+' jour(s) est appliqué à chaque niveau.'
+ $('basis').textContent='Journées retenues pour un port d’au moins '+Math.round(s.h*60)+' min. Le tiret indique une valeur indisponible. Le minimum de '+min+' jour(s) est appliqué à chaque niveau.'
  $('levels').innerHTML=table(['Niveau','Part moyenne du port','Min/jour en moyenne','Jours utilisés','Participants'],stats)
  $('daily').innerHTML=table(['Code','Date','Port (min)',...names],rows.slice(0,500).map(r=>[esc(r.id),esc(r.d),fmt(r.w),...r.values.map(x=>x==null?'—':fmt(x)+' min · '+fmt(100*x/r.w)+' %')]))+(rows.length>500?'Aperçu limité à 500 journées. Le CSV contient toutes les journées retenues.':'')
  return [[...meta,'participant','date','port_min',...bands.flatMap(([k])=>[k,k.replace(/_min$/,'_pct')])],...rows.map(r=>[...base,r.id,r.d,r.w,...r.values.flatMap(x=>[x,x==null?null:100*x/r.w])])]
@@ -116,22 +116,25 @@ function render(){
 let m=metrics[+$('metric').value]
 $('modeLabel').hidden=m[2]!=='%'
 if(m[2]==='%'&&$('mode').value==='min')m=[m[0],m[1],'min',0]
-let h=+$('hours').value,min=+$('days').value,p=+$('pct').value,t=+$('target').value
-if(!Number.isInteger(min)||min<1||min>999||!$('pct').value||p<0||p>100||!(t>0&&t<=24)){$('error').textContent='Paramètres invalides. Résultats précédents conservés.';files=null;return}
+let duration=Number($('minutesLimit').value),h=duration/60,min=+$('days').value,p=+$('pct').value,t=Number($('target').value)/60
+if(!Number.isInteger(duration)||duration<1||duration>1440||!Number.isInteger(min)||min<1||min>999||!$('pct').value||p<0||p>100||!(t>0&&t<=24)){$('error').textContent='Paramètres invalides. Résultats précédents conservés.';files=null;return}
 $('error').textContent=''
-let a=prepare(data,m),ss=thresholds.map(x=>scenario(a,x,min,p*t*.6)),common=[...ss.at(-1).values.keys()],s=ss.find(r=>r.h===h),n=new Set(a.filter(r=>!r.bad).map(r=>r.id)).size
+let scenarios=[...new Set([...thresholds,h])].sort((a,b)=>a-b)
+let durationText=x=>Number.isInteger(x)?x+' h':Math.round(x*60)+' min'
+let a=prepare(data,m),ss=scenarios.map(x=>scenario(a,x,min,p*t*.6)),common=[...ss.at(-1).values.keys()],s=ss.find(r=>r.h===h),n=new Set(a.filter(r=>!r.bad).map(r=>r.id)).size
 log=s.log;logUnit=m[2];let unit=m[2],diff=unit==='%'?'points':unit
-for(let r of ss){r.same=mean(common.map(id=>r.values.get(id)));r.delta=common.length?r.same-ss[0].same:null}
-$('cards').innerHTML=[['Moyenne par jour · '+m[1],s.avg==null?'—':fmt(s.avg)+' '+unit],['Journées retenues · '+s.days+' / '+a.length,fmt(100*s.days/a.length)+' %'],['Participants retenus',s.values.size+' / '+n],['Port minimum par jour',h+' h']].map(([k,v])=>'<article><small>'+k+'</small><b>'+v+'</b></article>').join('')
-$('subtitle').textContent=m[1]+' ('+unit+') · '+min+' jour(s) minimum · '+(p?p+' % de '+t+' h minimum':'sans filtre de couverture')+' · '+common.length+' participant(s) commun(s) aux cinq scénarios.'
-$('matrix').innerHTML=table(['Port minimum','Participants','Jours retenus','Moyenne ('+unit+')','Groupe commun ('+unit+')','Écart vs 4 h ('+diff+')'],ss.map(r=>[r.h+' h','<em><i style="width:'+100*r.values.size/(n||1)+'%"></i></em>'+r.values.size,r.days,fmt(r.avg),fmt(r.same),fmt(r.delta)]),thresholds.indexOf(h))
-$('note').textContent='De 4 à 8 h, '+(ss[0].values.size-common.length)+' participant(s) et '+(ss[0].days-ss[4].days)+' journée(s) sortent de l’analyse. '+(common.length?'Chez les mêmes personnes, la moyenne passe de '+fmt(ss[0].same)+' à '+fmt(ss[4].same)+' '+unit+'.':'Aucune comparaison à groupe constant possible.')+(p*t/100>=8?' Le filtre de couverture impose déjà au moins 8 h.':'')
-$('flow').innerHTML=table(['Décision pour un port ≥ '+h+' h','Lignes','Part des lignes importées'],reasons.map((x,i)=>[x,s.flow[i],fmt(100*s.flow[i]/a.length)+' %']),7);drawLog()
+let ref=ss.find(r=>r.h===4);ref.same=mean(common.map(id=>ref.values.get(id)))
+for(let r of ss){r.same=mean(common.map(id=>r.values.get(id)));r.delta=common.length?r.same-ref.same:null}
+$('cards').innerHTML=[['Moyenne par jour · '+m[1],s.avg==null?'—':fmt(s.avg)+' '+unit],['Journées retenues · '+s.days+' / '+a.length,fmt(100*s.days/a.length)+' %'],['Participants retenus',s.values.size+' / '+n],['Port minimum par jour',durationText(h)]].map(([k,v])=>'<article><small>'+k+'</small><b>'+v+'</b></article>').join('')
+$('subtitle').textContent=m[1]+' ('+unit+') · '+min+' jour(s) minimum · '+(p?p+' % de '+durationText(t)+' minimum':'sans filtre de couverture')+' · '+common.length+' participant(s) commun(s) à tous les scénarios.'
+$('matrix').innerHTML=table(['Port minimum','Participants','Jours retenus','Moyenne ('+unit+')','Groupe commun ('+unit+')','Écart vs 4 h ('+diff+')'],ss.map(r=>[durationText(r.h),'<em><i style="width:'+100*r.values.size/(n||1)+'%"></i></em>'+r.values.size,r.days,fmt(r.avg),fmt(r.same),fmt(r.delta)]),scenarios.indexOf(h))
+$('note').textContent='Seuil choisi : '+durationText(h)+'. '+(p*t/100>h?'La couverture impose au moins '+Math.ceil(p*t*.6)+' min. ':'')+(common.length?'':'Aucun participant commun à tous les seuils. Consultez la colonne Moyenne.')
+$('flow').innerHTML=table(['Décision pour un port ≥ '+durationText(h),'Lignes','Part des lignes importées'],reasons.map((x,i)=>[x,s.flow[i],fmt(100*s.flow[i]/a.length)+' %']),7);drawLog()
 let meta=['source','variable','unite','jours_min','couverture_pct','duree_prevue_h','port_min_h'],base=[source,m[0],unit,min,p,t]
-files={intensity:showLevels(s,min,meta,[...base,h]),save:[[...meta,'participants','jours','moyenne','n_commun','moyenne_commune','ecart_commun_vs_4h'],...ss.map(r=>[...base,r.h,r.values.size,r.days,r.avg,common.length,r.same,r.delta])],audit:[[...meta,'participant','date','port_min','brut','valeur','decision'],...log.map((r,i)=>[...base,h,r.id,r.d,data[i].duree_port_min,data[i][m[0]],r.status>=4?r.y:null,reasons[r.status]])],people:[[...meta,'participant','jours','moyenne','commun'],...ss.flatMap(r=>{let count=new Map();for(let x of r.log)if(x.status===7)count.set(x.id,(count.get(x.id)||0)+1);return [...r.values].map(([id,y])=>[...base,r.h,id,count.get(id),y,+ss[4].values.has(id)])})]}}
+files={intensity:showLevels(s,min,meta,[...base,h]),save:[[...meta,'participants','jours','moyenne','n_commun','moyenne_commune','ecart_commun_vs_4h'],...ss.map(r=>[...base,r.h,r.values.size,r.days,r.avg,common.length,r.same,r.delta])],audit:[[...meta,'participant','date','port_min','brut','valeur','decision'],...log.map((r,i)=>[...base,h,r.id,r.d,data[i].duree_port_min,data[i][m[0]],r.status>=4?r.y:null,reasons[r.status]])],people:[[...meta,'participant','jours','moyenne','commun'],...ss.flatMap(r=>{let count=new Map();for(let x of r.log)if(x.status===7)count.set(x.id,(count.get(x.id)||0)+1);return [...r.values].map(([id,y])=>[...base,r.h,id,count.get(id),y,+ss.at(-1).values.has(id)])})]}}
 function csv(rows){return rows.map(r=>r.map(x=>{let v=typeof x==='number'?String(x).replace('.',','):String(x??'').replace(/^(?=\s*[=+@-])/,"'");return '"'+v.replaceAll('"','""')+'"'}).join(';')).join('\r\n')}
 function download(rows,name){if(!rows)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv(rows)],{type:'text/csv;charset=utf-8'}));a.download='ActiPocheLab_'+name+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
-$('hours').innerHTML=thresholds.map(h=>'<option>'+h+'</option>').join('')
+
 $('settings').onchange=render;$('find').oninput=drawLog
 $('demo').onclick=()=>load(csv(demo()),'DÉMONSTRATION · données simulées')
 $('example').onclick=()=>download(demo(),'exemple')

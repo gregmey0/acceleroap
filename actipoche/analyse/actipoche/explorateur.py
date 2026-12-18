@@ -297,6 +297,7 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
         thr = {}
     data = {
         "version": __version__,
+        "minimumPort": int(np.ceil(cfg["jour_valide"]["port_min_h"] * 60)),
         "genere_le": dt.datetime.now().strftime("%d/%m/%Y à %H:%M"),
         "jours": _records(days),
         "horaire": _records(hourly) if not hourly.empty else [],
@@ -339,3 +340,4 @@ def write_explorer(days: pd.DataFrame, hourly: pd.DataFrame, out_html: str | Pat
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(html, encoding="utf-8")
     return out_html
+

@@ -1,8 +1,13 @@
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path')
 const source=fs.readFileSync(path.join(__dirname,'../actipoche/static/recherche.html'),'utf8').split('<script>')[1].split('</script>')[0]
-const assert=require("node:assert/strict"),els={},document={getElementById:id=>els[id]??={value:({metric:'0',hours:'4',days:'1',pct:'0',target:'8'})[id]||''}}
+const assert=require("node:assert/strict"),els={},document={getElementById:id=>els[id]??={value:({metric:'0',minutesLimit:'240',days:'1',pct:'0',target:'480'})[id]||''}}
 vm.runInNewContext(source+';\n('+checks.toString()+')()', {document,assert,console})
 function checks(){
+$('minutesLimit').value=2
+load('participant;date;duree_port_min;temps_sedentaire_min\nA;01/01/2026;2;1','court')
+assert.equal(log[0].status,7)
+$('minutesLimit').value=3;render();assert.equal(log[0].status,4)
+$('minutesLimit').value=240;$('demo').onclick()
 const old='<script>const DATA = '+JSON.stringify({jours:[{participant:'XYZ123',date:'2026-12-01',duree_port_min:480,temps_sedentaire_min:120}]})+';</script>'
 assert.equal(parse(fromExplorer(old))[0].temps_sedentaire_min,'120')
 assert.throws(()=>fromExplorer('<script>alert(1)</script>'))
@@ -53,9 +58,9 @@ assert.ok($('cards').innerHTML.includes('100 %'))
 assert.equal(files.intensity[2].at(-2),72)
 $('mode').value='min';render();assert.equal(files.save[1][9],30)
 $('metric').value='9';render();assert.equal(files.save[1][9],18)
-$('hours').value='5';render();assert.equal(files.intensity.length,3)
-$('hours').value='8';render();assert.equal(files.save[5][9],12)
-$('metric').value='0';$('hours').value='4';load(fromExplorer(old),'ancien')
+$('minutesLimit').value='300';render();assert.equal(files.intensity.length,3)
+$('minutesLimit').value='480';render();assert.equal(files.save[5][9],12)
+$('metric').value='0';$('minutesLimit').value='240';load(fromExplorer(old),'ancien')
 assert.equal(files.intensity[1].at(-4),null)
 assert.ok($('levels').innerHTML.includes('—'))
 $('days').value='2';render();assert.equal(files.intensity.length,1)

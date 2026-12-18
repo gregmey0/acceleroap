@@ -3,8 +3,14 @@
 *{box-sizing:border-box}body{margin:0;background:#f2f5fa;color:#192342;font:15px/1.5 system-ui}main,header>div{max-width:1180px;margin:auto;padding:20px}header{background:#161b42;color:white}header small{color:#55efd0;letter-spacing:2px;font-weight:bold}h1{font-size:clamp(24px,4vw,36px);margin:7px 0 14px}h2{font-size:19px;margin:0 0 10px}p{margin:8px 0;color:#465873}nav,.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}nav a,button,select{font:inherit;border:1px solid #d5dce7;border-radius:9px;padding:8px 12px;color:#192342;background:white;text-decoration:none;cursor:pointer;max-width:100%}nav a:first-child{background:#51edc5;border-color:#51edc5}article,section{background:white;border-radius:16px;border:1px solid #dce5ef;padding:18px;margin-bottom:14px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px}article b{display:block;font-size:26px;font-variant-numeric:tabular-nums}article:first-child{background:#11695f;color:white}.scroll{overflow:auto;max-height:465px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{text-align:right;border-bottom:1px solid #e6ecf2;padding:9px}td:first-child,th:first-child{text-align:left}th{position:sticky;top:0;background:#f3f6fb;font-size:13px}svg{display:block;width:100%;max-width:840px;margin:auto}svg text{font:13px system-ui;fill:#25324f}button{margin-left:auto}tr:hover{background:#e2f9f5}.off{color:#945013}details{margin-top:12px}summary{cursor:pointer;font-weight:650}footer{font-size:13px;color:#506481}
 @media print{body{background:white;font-size:11px}nav,button{display:none}.scroll{max-height:none;overflow:visible}section{break-inside:avoid}td,th{padding:4px}header{color:#162443;background:white}.grid{grid-template-columns:repeat(4,1fr)}article b{font-size:18px}*{print-color-adjust:exact}}
 </style>
-<header><div><small>ACTIPOCHE LAB &nbsp; / &nbsp; ÉTUDE APPARIÉE</small><h1>Téléphone et ceinture</h1><nav><a href="comparaison.xlsx">Tableau Excel</a><a href="telephone/explorateur.html">Explorer le téléphone</a><a href="ceinture/explorateur.html">Explorer la ceinture</a><button onclick="print()">Imprimer / PDF</button></nav></div></header>
-<main><p id="scope"></p><section><div class="row"><label for="metric">Indicateur</label><select id="metric"></select><label for="person">Détail</label><select id="person"></select></div><p>Les moyennes de groupe donnent le même poids à chaque personne. Les écarts sont calculés dans le sens téléphone moins ceinture. Les écarts de pourcentage sont en points.</p></section>
+<header><div><small>ACTIPOCHE LAB &nbsp; / &nbsp; ÉTUDE APPARIÉE</small><h1>Téléphone et ceinture</h1><nav><a href="comparaison.xlsx">Excel initial</a><a href="telephone/explorateur.html">Explorer le téléphone</a><a href="ceinture/explorateur.html">Explorer la ceinture</a><button onclick="print()">Imprimer / PDF</button></nav></div></header>
+<main><section><h2>Résultats sur les mêmes minutes</h2>
+<div class="row"><label for="minimum">Minimum commun par jour (min)</label>
+<input id="minimum" type="number" step="1" min="1" max="1440" style="font:inherit;width:100px;padding:8px">
+<button id="restore"></button><button id="exportDays">Exporter les journées (CSV)</button></div>
+<p><strong id="scope" role="status"></strong></p><p id="hint"></p>
+<p>Pour un essai court, saisissez 1 ou 2 minutes. Chaque minute doit être exploitable sur les deux appareils. Un écart de +10 pas signifie que le téléphone estime 10 pas de plus.</p>
+<div class="scroll" id="summary"></div></section><section><div class="row"><label for="metric">Indicateur</label><select id="metric"></select><label for="person">Détail</label><select id="person"></select></div><p>Les moyennes de groupe donnent le même poids à chaque personne. Les écarts sont calculés dans le sens téléphone moins ceinture. Les écarts de pourcentage sont en points.</p></section>
 <div class="grid" id="cards"></div>
 <section id="plot"><h2>Accord entre appareils · Bland-Altman</h2><p id="desc"></p><div id="chart"></div><p>Chaque point représente une personne. La ligne pleine correspond au biais et les pointillés aux limites descriptives à ± 1,96 écart-type. Les statistiques de groupe utilisent les moyennes individuelles, y compris lorsqu’un détail est sélectionné.</p></section>
 <section><h2>Comparaison par participant</h2><div class="scroll" id="people"></div></section>
@@ -19,7 +25,7 @@ function table(id,head,rows){
  for(const [i,row] of [head,...rows].entries()){
   const tr=t.insertRow()
   for(const s of row){let cell=document.createElement(i?'td':'th');cell.textContent=s;tr.append(cell)}
-  if(id==='days'&&i&&row.at(-1)!=='Retenu')tr.className='off'
+  if((id==='days'||id==='summary')&&i&&row.at(-1)!=='Retenu')tr.className='off'
  }
  $(id).replaceChildren(t)
 }
@@ -41,11 +47,69 @@ function graph(pairs,s){
 }
 $('person').add(new Option('Tous',''))
 for(const id of new Set(D.jours.map(r=>r.participant)))$('person').add(new Option(id,id))
-for(const r of D.accord)$('metric').add(new Option(r.indicateur,r.variable))
-if(D.accord.some(r=>r.variable==='temps_mvpa_min'))$('metric').value='temps_mvpa_min'
-$('scope').textContent=D.participants.length+' participants retenus sur '+($('person').options.length-1)+' · '+D.jours.filter(r=>r.retenu).length+' journées retenues sur '+D.jours.length+' · minimum de '+D.minimum+' min communes par jour.'
+const mean=a=>a.reduce((s,v)=>s+v,0)/a.length
+const rawMatrix=D.confusion, initial=D.minimum
+function stats(k,label,people){
+ const pairs=people.map(r=>[r[k+'_telephone'],r[k+'_ceinture']]).filter(row=>row.every(Number.isFinite))
+ const n=pairs.length
+ if(!n)return null
+ const a=mean(pairs.map(p=>p[0])), b=mean(pairs.map(p=>p[1]))
+ const d=pairs.map(([x,y])=>x-y),bias=mean(d)
+ const variance=arr=>arr.reduce((v,x)=>v+x*x,0)/(n-1)
+ const sd=n>1?Math.sqrt(variance(d.map(v=>v-bias))):null
+ const subjects=2*variance(pairs.map(([x,y])=>(x+y-a-b)/2))
+ const residual=sd*sd/2,devices=n*(a-b)**2/2
+ const den=subjects+residual+2*(devices-residual)/n
+ return {variable:k,indicateur:label,n,telephone:a,ceinture:b,biais:bias,MAE:mean(d.map(Math.abs)),
+ RMSE:Math.sqrt(mean(d.map(x=>x*x))),ICC_A1:n>1&&den>1e-12?(subjects-residual)/den:null,
+ limite_basse:n>1?bias-1.96*sd:null,limite_haute:n>1?bias+1.96*sd:null}
+}
+function applyMinimum(v){
+ if(!Number.isInteger(v)||v<1||v>1440){
+  $('hint').textContent='Saisir 1 à 1 440 minutes. Seuil précédent conservé.';return
+ }
+ const groups=new Map(),keys=new Set()
+ D.minimum=v
+ for(const d of D.jours){
+   d.retenu=d.commun_min>=v
+   d.decision=d.retenu?'Retenu':d.commun_min?'Port commun trop court':'Aucune minute commune'
+   if(!d.retenu)continue
+   if(!groups.has(d.participant))groups.set(d.participant,[])
+   groups.get(d.participant).push(d)
+   keys.add(d.participant+'|'+d.date)
+ }
+ D.confusion=rawMatrix.filter(r=>keys.has(r.participant+'|'+r.date))
+ D.participants=Array.from(groups,([participant,days])=>{
+   const row={participant,jours:days.length,commun_min:mean(days.map(d=>d.commun_min))}
+   for(const k of Object.keys(D.labels))for(const side of ['telephone','ceinture','ecart']){
+     const col=k+'_'+side,nums=days.map(d=>d[col]).filter(Number.isFinite)
+     row[col]=nums.length?mean(nums):null
+   }
+   return row
+ })
+ D.accord=Object.entries(D.labels).map(([k,label])=>stats(k,label,D.participants)).filter(Boolean)
+ const max=D.jours.reduce((x,r)=>Math.max(x,r.commun_min),0)
+ $('scope').textContent=groups.size+' participant(s) · '+keys.size+' journée(s) retenue(s) sur '+D.jours.length+' · minimum de '+v+' min communes par jour.'
+ $('hint').textContent=(!keys.size?(max?'Maximum disponible : '+max+' min. Abaissez le seuil pour examiner cet essai. ':'Aucune minute commune. Vérifiez les dates et les horloges. '):'')+'Le classeur Excel et les CSV initiaux conservent le seuil de '+initial+' min.'
+ draw()
+}
+$('minimum').value=initial
+$('minimum').oninput=e=>applyMinimum(Number(e.target.value))
+$('restore').textContent='Initial · '+initial+' min'
+$('restore').onclick=()=>{ $('minimum').value=initial;applyMinimum(initial) }
+$('exportDays').onclick=()=>{
+ const cols=['minimum_commun_min','participant','date','commun_min','retenu','decision',...Object.keys(D.labels).flatMap(k=>['telephone','ceinture','ecart'].map(a=>k+'_'+a))]
+ const rows=D.jours.filter(d=>!$('person').value||$('person').value===d.participant).map(d=>cols.map(c=>c==='minimum_commun_min'?D.minimum:d[c]))
+ const csv=[cols,...rows].map(row=>row.map(x=>'"'+(typeof x==='number'?String(x).replace('.',','):String(x??'').replaceAll('"','""'))+'"').join(';')).join('\r\n')
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}))
+ a.download='Comparaison_'+D.minimum+'min.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+
+for(const [k,label] of Object.entries(D.labels))$('metric').add(new Option(label,k))
+$('metric').value='temps_mvpa_min'
 function draw(){
  const k=$('metric').value,s=D.accord.find(x=>x.variable===k),sel=r=>!$('person').value||r.participant===$('person').value
+ table('summary',['Code','Date','Min communes','Pas tél.','Pas ceint.','Écart pas','Modérée + élevée tél. (min)','Ceint. (min)','Écart (min)','Décision'],D.jours.filter(sel).map(d=>[d.participant,d.date,d.commun_min,...['pas_total','temps_mvpa_min'].flatMap(key=>['telephone','ceinture','ecart'].map(a=>f(d[key+'_'+a]))),d.decision]))
  const vals=r=>['telephone','ceinture','ecart'].map(a=>f(r[k+'_'+a]))
  $('cards').innerHTML=s?[['Téléphone',s.telephone],['Ceinture',s.ceinture],['Biais',s.biais],['Erreur absolue moyenne',s.MAE],['ICC (A,1)',s.ICC_A1]].map(([a,b])=>'<article>'+a+'<b>'+f(b)+'</b></article>').join(''):'<article>Aucune journée retenue. Vérifiez les dates, les horloges et le seuil.</article>'
  $('plot').hidden=!s
@@ -62,5 +126,5 @@ function draw(){
  $('rate').textContent=n?f(100*ok/n)+' % de concordance sur '+f(n)+' minutes.':'Aucune minute retenue.'
 }
 $('note').textContent='Seuils ENMO en mg · '+[D.seuils.leger,D.seuils.modere,D.seuils.vigoureux].map(f).join(' / ')+' · époques de 60 s. Chaque minute exige le port estimé et au moins 90 % des échantillons attendus après rééchantillonnage sur les deux appareils. Les heures locales ambiguës sont exclues. Faible activité ne signifie pas nécessairement posture assise. Pas et accord exploratoires. Les deux explorateurs indépendants utilisent tout le port disponible sur leur appareil.'
-$('metric').onchange=$('person').onchange=draw;draw()
+$('metric').onchange=$('person').onchange=draw;applyMinimum(initial)
 </script></html>

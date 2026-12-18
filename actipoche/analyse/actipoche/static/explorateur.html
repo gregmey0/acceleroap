@@ -117,6 +117,10 @@ header{gap:9px;padding:10px 14px}header .meta{width:100%;order:4}main{padding:14
     <div class="list" id="f-part"></div>
     <div id="f-groups"></div>
     <h2>Jours</h2>
+    <h2>Validation par journée</h2>
+    <label>Port minimum (min) <input id="wearLimit" type="number" min="1" max="1440" step="1" style="width:76px;padding:6px"></label>
+    <div style="margin:8px 0"><button class="btn" id="quickWear">1 min</button> <button class="btn" id="resetWear">Initial</button></div>
+    <small id="wearStatus" role="status"></small>
     <label class="chk"><input type="checkbox" id="f-valid" checked> Jours valides uniquement</label>
     <div class="days" id="f-dow"></div>
     <div class="row" style="margin-top:8px"><span>Du</span><input type="date" id="f-from"></div>
@@ -249,3 +253,4 @@ header{gap:9px;padding:10px 14px}header .meta{width:100%;order:4}main{padding:14
 <script>/*__APP__*/</script>
 </body>
 </html>
+
