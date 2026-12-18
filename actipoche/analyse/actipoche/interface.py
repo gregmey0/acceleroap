@@ -252,7 +252,7 @@ class App:
                   "Pour reprendre un protocole, sélectionnez son fichier TOML.").grid(
             row=2,column=0,columnspan=3,sticky="w")
         f1.columnconfigure(1, weight=1)
-        ttk.Radiobutton(f1, text="Dossier local · ZIP des téléphones ou fichiers Axivity CWA",
+        ttk.Radiobutton(f1, text="Dossier local · ZIP téléphone et/ou ceintures CWA, GT3X",
                         variable=self.v["source"], value="dossier",
                         command=self._refresh).grid(row=0, column=0, columnspan=3, sticky="w")
         self.e_dossier = ttk.Entry(f1, textvariable=self.v["dossier"])
@@ -471,8 +471,8 @@ class App:
             pass
 
     def _pairs(self):
-        from .duo_ui import pairing
-        pairing(self)
+        from .duo_ui import mixed_folder, pairing
+        pairing(self, detect=self.v["source"].get()=="dossier" and mixed_folder(self.v["dossier"].get()))
 
     def _studio(self):
         from .atelier import window
@@ -529,6 +529,20 @@ class App:
         from tkinter import messagebox, simpledialog
         s = self._settings()
         save_settings(s)
+        if s["source"] == "dossier" and s["dossier"]:
+            from .duo_ui import mixed_folder, pairing
+            if mixed_folder(s["dossier"]):
+                compare = messagebox.askyesnocancel(
+                    TITRE, "Ce dossier contient des exports téléphone et des ceintures.\n\n"
+                    "Comparer les deux appareils pour les mêmes sujets ?\n\n"
+                    "Oui — choisir les sujets à comparer.\n"
+                    "Non — continuer l’analyse habituelle.\n"
+                    "Annuler — revenir aux réglages.", parent=self.root)
+                if compare is None:
+                    return
+                if compare:
+                    pairing(self, detect=True)
+                    return
         pw = None
         if s["source"] == "nextcloud":
             pw = simpledialog.askstring(
@@ -650,3 +664,4 @@ def main(argv=None) -> int:
             log("TEST ÉCHOUÉ\n" + traceback.format_exc())
             return 1
     return _start_window()
+
