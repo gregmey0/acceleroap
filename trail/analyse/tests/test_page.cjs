@@ -12,6 +12,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = requ
   const nav = await chromium.launch();
   const page = await nav.newPage({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 1 });
   const erreurs = [];
+  global.__erreurs = erreurs;
   page.on('pageerror', (e) => erreurs.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/tile\.openstreetmap|ERR_|Failed to load resource/.test(m.text())) erreurs.push(m.text()); });
   await page.goto('file://' + path.resolve(__dirname, '../TrailPoche_Analyse.html'));
@@ -60,4 +61,4 @@ try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = requ
   await nav.close();
   if (erreurs.length) { console.error('Erreurs :\n' + erreurs.join('\n')); process.exit(1); }
   console.log('Page OK, captures dans ' + captures);
-})().catch((e) => { console.error(e); process.exit(2); });
+})().catch((e) => { console.error(e); console.error('Erreurs de la page :\n' + (global.__erreurs || []).join('\n')); process.exit(2); });
