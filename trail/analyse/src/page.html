@@ -118,6 +118,12 @@
   </section>
 </main>
 <div id="attente" class="attente hidden"><div class="spin"></div><div id="attente-txt">Lecture…</div></div>
+<script>
+  // Langue du navigateur invalide (ex. « C » sur certains systèmes) : uPlot planterait au chargement.
+  try { new Intl.NumberFormat(navigator.language); } catch (e) {
+    try { Object.defineProperty(Navigator.prototype, 'language', { get: function () { return 'fr-FR'; } }); } catch (e2) { /* rien */ }
+  }
+</script>
 <script>/*UPLOT_JS*/</script>
 <script>/*LEAFLET_JS*/</script>
 <script>/*MOTEUR*/</script>
