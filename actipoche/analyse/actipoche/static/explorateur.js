@@ -146,6 +146,22 @@
       c.addEventListener("change", function () { if (c.checked) state.dows.add(i); else state.dows.delete(i); render(); });
       l.appendChild(c); l.appendChild(document.createTextNode(n)); dbox.appendChild(l);
     });
+    const limit=$("wearLimit"), initial=D.minimumPort ?? 240;
+    function wear(v) {
+      if(!Number.isInteger(v)||v<1||v>1440){
+        $("wearStatus").textContent="Saisir 1 à 1 440 min. Seuil précédent conservé.";return;
+      }
+      limit.value=v;
+      DAYS.forEach(d=>{d.jour_valide=d.duree_port_min>=v;});
+      state.valid=$("f-valid").checked=true;
+      $("wearStatus").textContent="Seuil actif : "+v+" min. Excel initial : "+initial+" min.";
+      render();
+    }
+    limit.value=initial;
+    $("resetWear").textContent=initial+" min";
+    limit.oninput=()=>wear(Number(limit.value));
+    $("quickWear").onclick=()=>wear(1);
+    $("resetWear").onclick=()=>wear(initial);
     $("f-valid").addEventListener("change", function (e) { state.valid = e.target.checked; render(); });
     var dates = DAYS.map(function (d) { return d.date; }).sort();
     if (dates.length) { $("f-from").min = $("f-to").min = dates[0]; $("f-from").max = $("f-to").max = dates[dates.length - 1]; }
@@ -765,3 +781,4 @@
   }
   init();
 })();
+

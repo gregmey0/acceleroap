@@ -153,11 +153,10 @@ def compare(results,out,cfg,minimum,links,log=print):
             profiles.append(h)
             minute.to_csv(path,mode='w' if first else 'a',header=first,index=False)
             first=False
-            if row['retenu']:
-                mat=np.zeros((4,4),int)
-                np.add.at(mat,(minute.classe_enmo_ceinture.astype(int),minute.classe_enmo_telephone.astype(int)),1)
-                conf.extend([dict(participant=pid,date=date,ceinture=i,telephone=j,minutes=int(mat[i,j]))
-                             for i in range(4) for j in range(4)])
+            mat=np.zeros((4,4),int)
+            np.add.at(mat,(minute.classe_enmo_ceinture.astype(int),minute.classe_enmo_telephone.astype(int)),1)
+            conf.extend([dict(participant=pid,date=date,ceinture=i,telephone=j,minutes=int(mat[i,j]))
+                         for i in range(4) for j in range(4)])
         log(f"{pid} · {sum(d['commun_min'] for d in days if d['participant']==pid)} min communes avant seuil")
     daily=pd.DataFrame(days)
     ok=daily.loc[daily.retenu]
@@ -166,6 +165,9 @@ def compare(results,out,cfg,minimum,links,log=print):
     people.insert(0,'jours',ok.groupby('participant').size())
     people=people.reset_index()
     stats=agreement(people)
+    all_conf = conf
+    accepted = set(zip(ok.participant,ok.date))
+    conf = [r for r in conf if (r['participant'],r['date']) in accepted]
     tables={'accord':stats,'participants':people,'jours':daily,
             'horaires':pd.concat(profiles,ignore_index=True) if profiles else pd.DataFrame(),
             'confusion':pd.DataFrame(conf),'appariement':pd.DataFrame([
@@ -183,6 +185,7 @@ def compare(results,out,cfg,minimum,links,log=print):
             if name=='appariement':
                 for cell in ws['B']:
                     cell.data_type='s'
+    tables['all_conf'] = pd.DataFrame(all_conf)
     return tables
 
 
@@ -208,3 +211,4 @@ def run_pairs(phones,links,dest,minimum,config='',participants='',log=print):
     dashboard(root,tables,minimum,cfg)
     return dict(explorateur=root/'comparaison.html',excel=root/'comparaison.xlsx',dossier=root,
                 rapports=root/'telephone'/'rapports'/'index.html',paired=True)
+

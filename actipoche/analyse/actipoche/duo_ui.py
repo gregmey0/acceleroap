@@ -75,25 +75,6 @@ def analyse_pairs(temp, phones, links, dest, n, config, participants, log=print)
             msg += (f" Le maximum observé est de {longest} min communes. Vérifiez le seuil et les critères de port." if longest
                     else " Aucune minute commune exploitable. Vérifiez la date, les horloges, la période et le port des deux capteurs.")
         log(msg)
-        lines = []
-        for d in days:
-            cells = [d['participant'], d['date'], d['commun_min'], d['decision']]
-            for metric in ('pas_total','temps_mvpa_min'):
-                for side in ('telephone','ceinture','ecart'):
-                    v = d.get(metric+'_'+side)
-                    cells.append(f"{float(v):+.0f}" if v and side=='ecart' else f"{float(v):.0f}" if v else '—')
-            lines.append('<tr>'+''.join('<td>'+html.escape(v)+'</td>' for v in cells)+'</tr>')
-        summary = f"""<section><h2>Résultats sur les mêmes minutes</h2><p><strong>{msg}</strong></p>
-        <p>Une minute compte si les deux appareils ont des mesures valides au même moment.
-        Un écart de +10 pas signifie que le téléphone estime 10 pas de plus que la ceinture.
-        Seules les journées retenues entrent dans les moyennes.</p>
-        <div style="overflow:auto;max-height:340px"><table><thead><tr><th colspan="4">Durée et sélection</th>
-        <th colspan="3">Pas estimés</th><th colspan="3">Activité modérée à élevée (min)</th></tr>
-        <tr><th>Code</th><th>Date</th><th>Min communes</th><th>Décision</th>
-        <th>Téléphone</th><th>Ceinture</th><th>Écart</th><th>Téléphone</th><th>Ceinture</th><th>Écart</th></tr></thead>
-        <tbody>{''.join(lines)}</tbody></table></div></section>"""
-        page = result['explorateur']
-        page.write_text(page.read_text(encoding='utf8').replace('<main>', '<main>'+summary,1),encoding='utf8')
         return result
 
 
@@ -236,3 +217,4 @@ def pairing(app):
         var.trace_add('write',reset)
     win.protocol('WM_DELETE_WINDOW',lambda:(reset(),win.destroy()))
     reset()
+
