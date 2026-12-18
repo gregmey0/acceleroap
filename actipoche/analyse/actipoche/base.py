@@ -95,6 +95,10 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
         con.execute("CREATE TABLE IF NOT EXISTS infos (cle TEXT PRIMARY KEY, valeur TEXT)")
         con.execute("""CREATE TABLE IF NOT EXISTS fichiers (
             chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)""")
+        con.execute("CREATE TABLE IF NOT EXISTS exclusions (participant TEXT PRIMARY KEY)")
+        excluded = {r[0] for r in con.execute("SELECT participant FROM exclusions")}
+        if con.execute("SELECT 1 FROM infos WHERE cle='reconstruire'").fetchone():
+            full = True
         stored_hash = con.execute("SELECT valeur FROM infos WHERE cle='parametres'").fetchone()
         phash = _params_hash(cfg)
         if stored_hash and stored_hash[0] != phash and not full:
@@ -116,13 +120,16 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
         for p in paths:
             key = str(p.resolve())
             fp = _fingerprint(p)
-            if key in known and known[key][0] == fp:
-                file_part[key] = [x for x in known[key][1].split("|") if x]
+            if not full and key in known and known[key][0] == fp:
+                file_part[key] = [x for x in known[key][1].split("|") if x and x not in excluded]
                 continue
             try:
                 info = peek_export(p)
             except Exception as e:  # archive illisible (envoi interrompu…)
                 log(f"  archive ignorée ({p.name}) : {e}")
+                continue
+            info = [(pid, ds) for pid, ds in info if pid not in excluded]
+            if not info:
                 continue
             parts = [pid for pid, _ in info]
             dates = sorted({d for _, ds in info for d in ds})
@@ -200,6 +207,7 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
                     (json.dumps(cfg, ensure_ascii=False, default=str),))
         con.execute("INSERT OR REPLACE INTO infos VALUES ('version_outil', ?)", (__version__,))
         con.execute("INSERT OR REPLACE INTO infos VALUES ('derniere_mise_a_jour', ?)", (now,))
+        con.execute("DELETE FROM infos WHERE cle='reconstruire'")
         con.commit()
         _export(con, out_dir, db_path, cfg, results, log, depot=input_dir)
         return {"participants_mis_a_jour": [r.participant for r in results]}
@@ -212,6 +220,9 @@ def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log, depot=No
     if not _table_exists(con, "jours"):
         return
     days = pd.read_sql("SELECT * FROM jours ORDER BY participant, date", con)
+    if days.empty:
+        log("Aucun participant actif à exporter.")
+        return
     if "jour_valide" in days:
         days["jour_valide"] = days["jour_valide"].astype(bool)
     part = participant_summary(days.drop(columns=["analyse_le", "version_outil", "parametres"],
@@ -254,3 +265,4 @@ def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log, depot=No
         write_index(rdir, counts.itertuples(index=False))
     log(f"Base à jour : {db_path} ({days['participant'].nunique()} participant(s), "
         f"{len(days)} jour(s))")
+

@@ -221,6 +221,8 @@ class App:
             style.map(kind,background=[("active","#E2F8F1")],indicatorbackground=[("selected",teal)])
         mast = tk.Frame(root,bg=ink,padx=16,pady=8)
         mast.pack(fill="x")
+        self.b_manage = ttk.Button(mast, text="Gérer l’étude", command=self._manage)
+        self.b_manage.pack(side="right", padx=8)
         logo = Path(__file__).with_name("static")/"lab48.png"
         if logo.is_file():
             self.logo = tk.PhotoImage(file=str(logo))
@@ -470,6 +472,11 @@ class App:
         except OSError:
             pass
 
+    def _manage(self):
+        if not self.busy:
+            from .gestion import window
+            window(self)
+
     def _pairs(self):
         from .duo_ui import mixed_folder, pairing
         pairing(self, detect=self.v["source"].get()=="dossier" and mixed_folder(self.v["dossier"].get()))
@@ -493,6 +500,7 @@ class App:
         self.b_run.configure(state=st)
         self.b_pairs.configure(state=st)
         self.b_demo.configure(state=st)
+        self.b_manage.configure(state=st)
         if busy:
             for b in (self.b_exp, self.b_rap, self.b_xls, self.b_dir):
                 b.configure(state="disabled")
@@ -664,4 +672,5 @@ def main(argv=None) -> int:
             log("TEST ÉCHOUÉ\n" + traceback.format_exc())
             return 1
     return _start_window()
+
 
