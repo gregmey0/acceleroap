@@ -11,8 +11,8 @@ label{font-weight:600;font-size:14px}.row{gap:9px}.row+.row{margin-top:14px}
 .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin:12px 0}
 .legend b:before{content:"";display:inline-block;width:11px;height:11px;background:currentColor;border-radius:3px;margin-right:6px}
 .tel{color:#087768}.belt{color:#5348b9}.amber{color:#ab6115}
-#timeline svg{max-width:none}#timeline{background:#f8fafc;border-radius:12px}
-#overview button{text-align:left;display:grid;grid-template-columns:145px 1fr 100px;align-items:center;width:100%;margin:4px 0;padding:8px;gap:12px}
+#timeline svg{max-width:none}#timeline{touch-action:pan-y;user-select:none;cursor:crosshair;background:#f8fafc;border-radius:12px}
+#overview button{text-align:left;display:grid;grid-template-columns:205px 1fr 100px;align-items:center;width:100%;margin:4px 0;padding:8px;gap:12px}
 #overview button.chosen{border-color:#087768;background:#effaf7}#overview i{display:block;height:8px;border-radius:2px;margin:4px 0}
 #overview span{min-width:0}#overview{max-height:270px;overflow:auto}#overview strong{font-size:13px}
 #pair td:nth-child(2){color:#087768;background:#effaf7}#pair td:nth-child(3){color:#5348b9;background:#f4f3ff}
@@ -27,14 +27,17 @@ label{font-weight:600;font-size:14px}.row{gap:9px}.row+.row{margin-top:14px}
 <div class="row"><button id="pose" aria-pressed="true"></button><span id="poseInfo"></span></div>
 <p id="rule" class="muted"></p><strong id="scope" role="status"></strong><p id="hint"></p>
 <div class="row"><button class="primary" id="book">Excel · journées en parallèle</button><button id="exportDays">CSV · journées</button><button id="minutes">CSV · minutes</button><label><input type="checkbox" id="only" checked> Exporter seulement les jours retenus</label></div>
+<p><button id="saveCopy">Enregistrer une copie pour reprendre</button> <small>La copie HTML contient tous les sujets et vos réglages. Conservez-la en lieu sûr.</small></p>
+<details><summary>Historique des réglages et retraits</summary><pre style="white-space:pre-wrap" id="journal"></pre></details>
 <p id="exportInfo" class="muted"></p></section>
 <section>
 <div class="row"><h2 style="margin:0 auto 0 0">Comparaison jour par jour</h2><label for="metric">Indicateur</label><select id="metric"></select></div>
-<div class="legend"><b class="tel">Téléphone</b><b class="belt">Ceinture</b><span>Choisissez une ligne pour voir son détail.</span></div>
+<div class="legend"><b class="tel">Téléphone</b><b class="belt">Ceinture</b><span>Vert · retenu / Orange · sous le seuil / Rouge · aucune minute commune. Cliquez pour voir le détail.</span></div>
 <div id="overview"></div></section>
 <section><div class="row"><h2 id="titleDay"></h2><button id="prev">← Précédent</button><button id="next">Suivant →</button><button id="oneDay">Isoler ce jour</button></div>
 <p id="statusDay"></p><div class="row"><label for="signal">Profil minute par minute</label><select id="signal"><option value="2">ENMO (mg)</option><option value="4">Pas / min</option><option value="6">MAD (mg)</option></select></div>
 <div class="legend"><b class="tel">Téléphone</b><b class="belt">Ceinture</b><b class="amber">Téléphone posé</b><span>Gris · minutes non comparables</span></div>
+<div class="row"><button id="applyCut" class="primary" disabled>Exclure la plage</button><button id="undoCut" disabled>Annuler le dernier retrait du jour</button><span id="rangeInfo" role="status"></span></div>
 <div id="timeline"></div><p id="cursor"></p><div id="pair" class="scroll"></div><p class="muted">Écart = téléphone − ceinture. Les écarts de pourcentage sont en points.</p></section>
 <details><summary>Statistiques et contrôle de la sélection</summary>
 <p>Chaque participant pèse autant dans la moyenne. Les journées sous le seuil restent consultables et sont exclues des statistiques.</p>
@@ -80,6 +83,97 @@ let removeDown=true,focus='',rawMatrix=D.confusion
 const keyOf=d=>d.participant+'|'+d.date
 const dayName=d=>d.date.split('-').reverse().join('/')
 const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')
+const saved=/*SESSION*/null
+const sourcePage=document.documentElement?.outerHTML
+let cuts=saved?.cuts||[],historyRows=saved?.historyRows||[]
+const ranges=d=>cuts.filter(c=>c.key===keyOf(d))
+const manual=(d,m)=>d.ranges.some(c=>m>=c.start&&m<=c.end)
+const kept=(d,a)=>!(removeDown&&a[1])&&!manual(d,a[0])
+const span=c=>hm(c.start)+'–'+hm(c.end)
+function logChange(action){
+ historyRows.push(new Date().toISOString()+' · '+action)
+ $('journal').textContent=historyRows.join('\n')
+}
+function recompute(d){
+ d.ranges=ranges(d)
+ const rows=d.trace.filter(a=>kept(d,a)),n=rows.length
+ d.removed=d.commun_min-n
+ if(!d.removed)return
+ d.commun_min=n
+ const round=x=>Math.round(x*10)/10
+ for(const [j,side] of ['telephone','ceinture'].entries()){
+  const counts=[0,0,0,0],total=i=>rows.reduce((s,r)=>s+r[i+j],0)
+  let run=0,longest=0,breaks=0,last=-2
+  for(const a of rows){
+   if(a[0]!==last+1)run=0
+   last=a[0]
+   const category=a[8+j]
+   counts[category]++
+   if(category===0)longest=Math.max(longest,++run)
+   else {if(run)breaks++;run=0}
+  }
+  const metrics={pas_total:total(4),pas_par_heure_port:round(total(4)*60/n),
+    enmo_moyen_mg:round(total(2)/n),mad_moyen_mg:round(total(6)/n),
+    nb_interruptions_sedentarite:breaks,plus_longue_periode_sed_min:longest}
+  counts.push(counts[2]+counts[3])
+  ;['sedentaire','leger','modere','vigoureux','mvpa'].forEach((name,i)=>{
+    metrics['temps_'+name+'_min']=counts[i];metrics['pct_'+name]=100*counts[i]/n
+  })
+  for(const k of Object.keys(D.labels))d[k+'_'+side]=n?metrics[k]:null
+ }
+ for(const k of Object.keys(D.labels))d[k+'_ecart']=n?d[k+'_telephone']-d[k+'_ceinture']:null
+}
+function editDay(d){
+ const chart=$('timeline')
+ chart.onpointerdown=chart.onpointerup=chart.onpointercancel=null
+ $('applyCut').disabled=true
+ $('undoCut').disabled=!d.ranges.length
+ $('undoCut').onclick=()=>{
+  const c=d.ranges.at(-1)
+  if(!c)return
+  cuts.splice(cuts.indexOf(c),1)
+  logChange(keyOf(d)+' · rétablissement '+span(c))
+  applyMinimum(D.minimum)
+ }
+ $('rangeInfo').textContent=d.ranges.length?'Plages exclues · '+d.ranges.map(span).join(', '):'Glissez sur le graphique pour retirer une plage des deux appareils.'
+}
+function bindRange(d,first,last,step,read){
+ const chart=$('timeline')
+ let start=null
+ const minute=e=>{
+  const box=chart.firstElementChild.getBoundingClientRect()
+  return Math.min(last,Math.max(first,first+Math.floor(((e.clientX-box.left)*1000/box.width-108)/step)))
+ }
+ function show(end){
+  const cut={key:keyOf(d),start:Math.min(start,end),end:Math.max(start,end)}
+  const n=d.trace.filter(a=>kept(d,a)&&a[0]>=cut.start&&a[0]<=cut.end).length
+  const mark=$('mark')
+  mark.setAttribute('x',108+(cut.start-first)*step)
+  mark.setAttribute('width',(cut.end-cut.start+1)*step)
+  $('rangeInfo').textContent=span(cut)+' inclus · '+n+' min à retirer des deux appareils'
+  $('applyCut').disabled=!n
+  $('applyCut').onclick=()=>{
+   if(!n)return
+   cuts.push(cut)
+   logChange(cut.key+' · retrait '+span(cut)+' ('+n+' min)')
+   applyMinimum(D.minimum)
+  }
+ }
+ chart.onpointerdown=e=>{
+  if(e.button!==0)return
+  chart.setPointerCapture(e.pointerId)
+  start=minute(e);show(start)
+ }
+ chart.onpointermove=e=>{const m=minute(e);read(m);if(start!==null)show(m)}
+ chart.onpointerup=e=>{if(start!==null)show(minute(e));start=null}
+ chart.onpointercancel=()=>{start=null;detail(d)}
+}
+$('saveCopy').onclick=()=>{
+ const state={cuts,historyRows,metric:$('metric').value,signal:$('signal').value,minimum:D.minimum,removeDown,person:$('person').value,day:$('day').value,focus,only:$('only').checked}
+ const html=sourcePage.replace(/const saved=\/\*SESSION\*\/[^\n]*/,()=> 'const saved=/*SESSION*/'+JSON.stringify(state).replaceAll('<','\\u003c'))
+ download('<!doctype html>'+html,'Comparaison_reprise_'+filename()+'.html','text/html;charset=utf-8')
+}
+
 function dates(){
  const last=$('day').value
  const list=[...new Set(original.filter(d=>!$('person').value||d.participant===$('person').value).map(d=>d.date))].sort()
@@ -91,8 +185,9 @@ function selectRows(){
  D.jours=original.filter(d=>(!$('person').value||d.participant===$('person').value)&&(!$('day').value||d.date===$('day').value)).map(d=>({...d,...(!removeDown?d.avec_pose:null)}))
  rawMatrix=[]
  for(const d of D.jours){
+  recompute(d)
   const bins=Array(16).fill(0)
-  for(const a of d.trace)if(!removeDown||!a[1])bins[a[9]*4+a[8]]++
+  for(const a of d.trace)if(kept(d,a))bins[a[9]*4+a[8]]++
   bins.forEach((minutes,i)=>{if(minutes)rawMatrix.push({participant:d.participant,date:d.date,ceinture:i>>2,telephone:i%4,minutes})})
  }
  const n=D.jours.reduce((v,r)=>v+r.pose_min,0)
@@ -105,24 +200,25 @@ function selectRows(){
 function detail(d){
  if(!d)return
  focus=keyOf(d)
+ editDay(d)
  const idx=D.jours.indexOf(d)
  $('prev').disabled=idx<=0;$('next').disabled=idx>=D.jours.length-1
  $('titleDay').textContent=d.participant+'  ·  '+dayName(d)
- $('statusDay').textContent=d.decision+' · '+d.commun_min+' min communes · '+d.pose_min+' min de pose '+(removeDown?'écartées':'incluses')+' · '+d.capteur
+ $('statusDay').textContent=d.decision+' · '+d.commun_min+' min communes · '+d.pose_min+' min de pose '+(removeDown?'écartées':'incluses')+' · '+d.removed+' min retirées manuellement · '+d.capteur
  table('pair',['Mesure','Téléphone','Ceinture','Écart'],Object.entries(D.labels).map(([k,label])=>[label,...['telephone','ceinture','ecart'].map(a=>f(d[k+'_'+a]))]))
  const data=d.trace,field=+$('signal').value||2
  $('cursor').textContent=''
  $('timeline').onpointermove=null; if(!data.length){$('timeline').textContent='Aucune minute comparable sur cette journée.';return}
  const first=data[0][0],last=data.at(-1)[0],step=870/(last-first+1),x=m=>108+(m-first)*step
- const scale=Math.max(1,...data.flatMap(r=>removeDown&&r[1]?[0]:[r[field],r[field+1]]))
+ const scale=Math.max(1,...data.flatMap(r=>!kept(d,r)?[0]:[r[field],r[field+1]]))
  let g='<svg viewBox="0 0 1000 265" aria-label="Profils du téléphone et de la ceinture sur une échelle commune">'
  for(const [j,color,name] of [[0,'#087768','Téléphone'],[1,'#5348b9','Ceinture']]){
   const y=114+j*112
   g+='<text x="10" y="'+(y-47)+'">'+name+'</text><text x="10" y="'+(y-25)+'">'+f(scale)+' max</text><rect x="108" y="'+(y-94)+'" width="870" height="94" fill="#dee5ef"/>'
   for(const a of data){
    const h=94*a[field+j]/scale
-   g+='<rect x="'+x(a[0])+'" y="'+(y-94)+'" width="'+(step+.1)+'" height="94" fill="'+(a[1]?'#ffdda0':'white')+'"/>'
-   if(!removeDown||!a[1])g+='<rect x="'+x(a[0])+'" y="'+(y-h)+'" width="'+step+'" height="'+h+'" fill="'+color+'"/>'
+   g+='<rect x="'+x(a[0])+'" y="'+(y-94)+'" width="'+(step+.1)+'" height="94" fill="'+(manual(d,a[0])?'#ffc9ce':a[1]?'#ffdda0':'white')+'"/>'
+   if(kept(d,a))g+='<rect x="'+x(a[0])+'" y="'+(y-h)+'" width="'+step+'" height="'+h+'" fill="'+color+'"/>'
   }
  }
  const ticks=Math.min(8,last-first)
@@ -130,17 +226,14 @@ function detail(d){
   const m=first+Math.round(i*(last-first)/(ticks||1))
   g+='<text x="'+(x(m)+step/2)+'" y="249" text-anchor="middle">'+hm(m)+'</text>'
  }
- $('timeline').innerHTML=g+'</svg>'
+ $('timeline').innerHTML=g+'<rect id="mark" y="20" height="206" fill="#c11c45" opacity=".27" width="0"/></svg>'
  const byTime=new Map(data.map(r=>[r[0],r]))
  function read(m){
   const a=byTime.get(m)
-  $('cursor').textContent=hm(m)+' · '+(!a?'Minute non comparable':a[1]&&removeDown?'Pose exclue des deux séries':'Téléphone '+f(a[field])+'  ·  Ceinture '+f(a[field+1])+(a[1]?' · Pose incluse':''))
+  $('cursor').textContent=hm(m)+' · '+(!a?'Minute non comparable':manual(d,m)?'Retrait manuel des deux séries':a[1]&&removeDown?'Pose exclue des deux séries':'Téléphone '+f(a[field])+'  ·  Ceinture '+f(a[field+1])+(a[1]?' · Pose incluse':''))
  }
  read(first)
- $('timeline').onpointermove=e=>{
-  const box=$('timeline').firstElementChild.getBoundingClientRect()
-  read(Math.min(last,Math.max(first,first+Math.floor(((e.clientX-box.left)*1000/box.width-108)/step))))
- }
+ bindRange(d,first,last,step,read)
 }
 function overview(){
  const k=$('metric').value,container=$('overview')
@@ -151,7 +244,8 @@ function overview(){
   const a=d[k+'_telephone'],b=d[k+'_ceinture'],button=document.createElement('button')
   button.className=focus===keyOf(d)?'chosen':''
   button.innerHTML='<span></span><span><i style="background:#087768;width:'+100*(a||0)/max+'%"></i><i style="background:#5348b9;width:'+100*(b||0)/max+'%"></i></span><strong><span class="tel">'+f(a)+'</span><br><span class="belt">'+f(b)+'</span></strong>'
-  button.firstElementChild.textContent=d.participant+' · '+dayName(d)+(d.retenu?'':' · exclu')
+  button.firstElementChild.textContent=d.participant+' · '+dayName(d)+' · '+d.commun_min+' min · '+(d.retenu?'Retenu':d.commun_min?'Trop court':'Aucune minute')
+  if(button.style)button.style.borderLeft='6px solid '+(d.retenu?'#087768':d.commun_min?'#df8707':'#bd3441')
   button.onclick=()=>{focus=keyOf(d);overview()}
   container.append(button)
  }
@@ -165,7 +259,7 @@ $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1)
 $('signal').onchange=()=>detail(D.jours.find(d=>keyOf(d)===focus))
 $('person').onchange=()=>{dates();applyMinimum(D.minimum)}
 $('day').onchange=()=>applyMinimum(D.minimum)
-$('pose').onclick=()=>{removeDown=!removeDown;applyMinimum(D.minimum)}
+$('pose').onclick=()=>{removeDown=!removeDown;logChange(removeDown?'Poses exclues':'Poses incluses');applyMinimum(D.minimum)}
 dates()
 $('oneDay').onclick=()=>{
  const d=D.jours.find(d=>keyOf(d)===focus)
@@ -195,6 +289,7 @@ function applyMinimum(v){
  }
  const groups=new Map(),keys=new Set()
  selectRows()
+ if(v!==D.minimum)logChange('Minimum commun · '+v+' min')
  D.minimum=v
  for(const d of D.jours){
    d.retenu=d.commun_min>=v
@@ -251,7 +346,7 @@ function zip(parts){
  return new Blob([...blocks,...central,header([4,0x06054b50],[2,0],[2,0],[2,n],[2,n],[4,central.reduce((s,x)=>s+x.length,0)],[4,offset],[2,0])])
 }
 const selected=()=>D.jours.filter(d=>!$('only').checked||d.retenu)
-const filename=()=>D.minimum+'min_'+(removeDown?'sans_poses':'poses_incluses')
+const filename=()=>(cuts.length?'filtre_':'')+D.minimum+'min_'+(removeDown?'sans_poses':'poses_incluses')
 function excel(rows){
  const parts={...D.workbook.parts}
  D.workbook.groups.forEach((keys,i)=>{
@@ -262,11 +357,18 @@ function excel(rows){
   }).join('')
   parts[path]=parts[path].replace('</sheetData>',()=>xml+'</sheetData>').replace(/(ref="A[12]:[A-Z]+)2"/g,(_,s)=>s+(rows.length+2)+'"')
  })
+ const path='xl/worksheets/sheet4.xml'
+ const notes=['Réglages · '+D.minimum+' min · poses '+(removeDown?'exclues':'incluses'),
+  'Seuils ENMO (mg) · '+JSON.stringify(D.seuils),'Plages inclusives · retraits supplémentaires après filtrage des poses',
+  ...rows.map(d=>keyOf(d)+' · correction ceinture '+d.correction_ceinture_s+' s · '+d.removed+' min retirées · '+d.ranges.map(span).join(', ')),
+  'Historique de la sélection',...historyRows.filter(line=>!line.includes('|')||rows.some(d=>line.includes(' · '+keyOf(d)+' · ')))]
+ const xml=notes.map((line,i)=>'<row r="'+(i+9)+'"><c t="inlineStr"><is><t>'+line.replaceAll('&','&amp;').replaceAll('<','&lt;')+'</t></is></c></row>').join('')
+ parts[path]=parts[path].replace('</sheetData>',()=>xml+'</sheetData>').replace('ref="A1:A7"','ref="A1:A'+(notes.length+8)+'"')
  return zip(parts)
 }
 function exportState(){
  const data=selected(),n=data.length
- $('exportInfo').textContent=n+' journée(s) à exporter · '+data.reduce((s,d)=>s+d.commun_min,0)+' min communes. Les sélecteurs Participant et Date définissent la sélection.'
+ $('exportInfo').textContent=n+' journée(s) à exporter · '+data.reduce((s,d)=>s+d.commun_min,0)+' min communes. '+(cuts.length?'Retraits manuels appliqués. Enregistrez une copie avant de fermer.':'Les sélecteurs Participant et Date définissent la sélection.')
  for(const id of ['book','minutes','exportDays'])$(id).disabled=!n
 }
 $('only').onchange=exportState
@@ -275,15 +377,15 @@ function csv(rows,name){
  const out=rows.map(row=>row.map(x=>'"'+(typeof x==='number'?String(x).replace('.',','):String(x??'').replaceAll('"','""'))+'"').join(';')).join('\r\n')
  download('\ufeff'+out,name+'_'+filename()+'.csv','text/csv;charset=utf-8')
 }
-const params=d=>[d.participant,d.date,D.minimum,d.retenu,Number(removeDown),d.pose_min,d.commun_min,d.correction_ceinture_s]
-const fields=['participant','date','minimum_commun_min','retenu','exclure_pose','pose_commune_min','commun_min','correction_ceinture_s']
+const params=d=>[d.participant,d.date,D.minimum,d.retenu,Number(removeDown),d.pose_min,d.commun_min,d.correction_ceinture_s,d.removed,d.ranges.map(span).join(' / ')]
+const fields=['participant','date','minimum_commun_min','retenu','exclure_pose','pose_commune_min','commun_min','correction_ceinture_s','retrait_manuel_min','plages_inclusives']
 $('exportDays').onclick=()=>{
  const cols=Object.keys(D.labels).flatMap(k=>['telephone','ceinture','ecart'].map(a=>k+'_'+a))
  csv([[...fields,...cols],...selected().map(d=>[...params(d),...cols.map(c=>d[c])])],'Journees')
 }
 $('minutes').onclick=()=>{
  const rows=[[...fields,'heure','telephone_pose','enmo_mg_telephone','enmo_mg_ceinture','pas_telephone','pas_ceinture','mad_mg_telephone','mad_mg_ceinture','classe_enmo_telephone','classe_enmo_ceinture']]
- for(const d of selected())for(const r of d.trace)if(!removeDown||!r[1])rows.push([...params(d),hm(r[0]),...r.slice(1)])
+ for(const d of selected())for(const r of d.trace)if(kept(d,r))rows.push([...params(d),hm(r[0]),...r.slice(1)])
  csv(rows,'Minutes')
 }
 for(const [k,label] of Object.entries(D.labels))$('metric').add(new Option(label,k))
@@ -307,5 +409,15 @@ function draw(){
  $('rate').textContent=n?f(100*ok/n)+' % de concordance sur '+f(n)+' minutes.':'Aucune minute retenue.'
 }
 $('note').textContent='Seuils ENMO en mg · '+[D.seuils.leger,D.seuils.modere,D.seuils.vigoureux].map(f).join(' / ')+' · époques de 60 s. Chaque minute exige le port estimé et au moins 90 % des échantillons attendus après rééchantillonnage sur les deux appareils. Les heures locales ambiguës sont exclues. Faible activité ne signifie pas nécessairement posture assise. Pas et accord exploratoires. Les deux explorateurs indépendants utilisent tout le port disponible sur leur appareil.'
-$('metric').onchange=draw;applyMinimum(initial)
+$('metric').onchange=draw
+if(saved){
+ document.querySelectorAll?.('nav a').forEach(a=>a.remove())
+ removeDown=saved.removeDown;focus=saved.focus
+ $('person').value=saved.person;dates();$('day').value=saved.day
+ $('only').checked=saved.only
+ $('metric').value=saved.metric;$('signal').value=saved.signal
+ $('minimum').value=D.minimum=saved.minimum
+ $('journal').textContent=historyRows.join('\n')
+}else logChange('Début · '+initial+' min · '+(D.pose_enabled?'poses exclues dès '+D.pose_duration+' min':'détection des poses désactivée')+' · seuils ENMO (mg) '+[D.seuils.leger,D.seuils.modere,D.seuils.vigoureux].join(' / '))
+applyMinimum(D.minimum)
 </script></html>

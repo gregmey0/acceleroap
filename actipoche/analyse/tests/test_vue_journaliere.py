@@ -20,12 +20,14 @@ def test_retrait_synchrone():
     m.loc[[1,2],'telephone_pose']=True
     m.loc[[1,2],'non_port']=True
     m.loc[[1,2],'valide']=False
+    m.loc[[1,2],'classe_enmo']=-1
     m.loc[2,'non_port_general']=True
     belt.minutes[date].loc[3,'n']=100
     row,minute,_=paired_day('A',date,phone,belt,cfg,2)
     view=daily_view('A',date,phone,belt,cfg,2,row,minute)
     assert row['commun_min']==1 and not row['retenu']
     assert [r[:2] for r in view['trace']]==[[0,0],[1,1]]
+    assert view['trace'][1][8]==0 and m.classe_enmo.iloc[1]==-1
     assert view['pose_min']==1
     for side in ['telephone','ceinture']:
         assert row['pas_total_'+side]==1

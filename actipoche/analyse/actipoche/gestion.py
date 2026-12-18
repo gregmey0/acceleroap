@@ -185,7 +185,7 @@ def manage(s,action,destination,expected,code=None):
 def window(app):
     import tkinter as tk
     from tkinter import ttk,messagebox,filedialog
-    from .interface import save_settings
+    from .interface import save_settings, recent_studies, study_key, default_settings
     s=app._settings()
     win=tk.Toplevel(app.root)
     win.title("ActiPoche Lab · Gérer l’étude")
@@ -215,6 +215,7 @@ def window(app):
             return
         try:
             new=new_study(folder)
+            save_settings(s)
             for k,v in new.items():
                 app.v[k].set(v)
             save_settings(new)
@@ -265,6 +266,25 @@ def window(app):
             ttk.Button(preview,text="Sauvegarder et confirmer",style='Action.TButton',command=confirm).pack(side='right',padx=14,pady=12)
         except Exception as exc:
             messagebox.showerror("Gestion",str(exc),parent=win)
+    recent=[v for v in recent_studies() if study_key(v)!=study_key(s)]
+    if recent:
+        def reopen():
+            if choices.current()<0:
+                return
+            target=recent[choices.current()]
+            save_settings(s)
+            for k in default_settings():
+                app.v[k].set(target.get(k,''))
+            save_settings(app._settings())
+            finish("Étude ouverte · "+study_key(target)+"\nVérifiez la source puis lancez l’analyse.")
+        row=ttk.Frame(win)
+        row.grid(sticky='ew',padx=18,pady=6)
+        choices=ttk.Combobox(row,state='readonly',width=58,values=[
+            (Path(study_key(v)).parent.parent.name if Path(study_key(v)).parent.name=='etude'
+             else Path(study_key(v)).stem)+' · '+study_key(v) for v in recent])
+        choices.current(0)
+        choices.pack(side='left',fill='x',expand=True)
+        ttk.Button(row,text='Rouvrir',command=reopen).pack(side='right')
     ttk.Button(win,text="Nouvelle étude",style="Action.TButton",command=create).grid(sticky='ew',padx=18,pady=10)
     note("Base sélectionnée · "+s['base'])
     try:

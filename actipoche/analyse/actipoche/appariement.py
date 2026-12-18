@@ -151,6 +151,10 @@ def daily_view(pid,date,phone,belt,cfg,minimum,row,minute):
             clone=m.copy()
             clone['non_port']=clone.non_port_general
             clone['valide']=clone.valide | proposed
+            # Le non-port avait remplacé la classe des minutes de pose par -1.
+            from .classification import classify_enmo
+            thresholds=cfg['seuils_enmo'][cfg['intensite']['jeu_enmo']]
+            clone.loc[proposed,'classe_enmo']=classify_enmo(clone.loc[proposed,'enmo_mg'].to_numpy(),thresholds)
             other.minutes={date:clone}
             alt,full,_=paired_day(pid,date,other,belt,cfg,minimum)
             if alt['commun_min']>row['commun_min']:
@@ -165,7 +169,7 @@ def daily_view(pid,date,phone,belt,cfg,minimum,row,minute):
         for key in ('enmo_mg','pas','mad_mg','classe_enmo'):
             for side in SIDES:
                 data[key+'_'+side]=minute[key+'_'+side]
-        trace=json.loads(data.to_json(orient='values',double_precision=4))
+        trace=json.loads(data.to_json(orient='values',double_precision=9))
     return dict(trace=trace,avec_pose=alternate,pose_min=len(trace)-row['commun_min'])
 
 
