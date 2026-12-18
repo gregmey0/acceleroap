@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="trail_fond">#17322A</color>
+    <style name="Theme.TrailPoche" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F4F5F2</item>
+        <item name="android:colorAccent">#1F5E4B</item>
+        <item name="android:statusBarColor">#17322A</item>
+    </style>
+</resources>

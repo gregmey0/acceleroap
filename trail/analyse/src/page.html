@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrailPoche · analyse</title>
+<style>/*UPLOT_CSS*/</style>
+<style>/*LEAFLET_CSS*/</style>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header class="barre">
+  <div class="marque"><span class="logo">▲</span> TrailPoche <span class="sous">analyse</span></div>
+  <div class="actions">
+    <label class="bouton principal">Ouvrir une sortie (.zip)<input id="f-zip" type="file" accept=".zip,.gz,.json" multiple hidden></label>
+    <label class="bouton">Ajouter un GPX de montre<input id="f-gpx" type="file" accept=".gpx" hidden></label>
+    <select id="choix-sortie" class="hidden" title="Sortie affichée"></select>
+  </div>
+</header>
+
+<main>
+  <section id="accueil" class="accueil">
+    <h1>Analyse fine des montées et des descentes</h1>
+    <p>Glissez ici le ZIP d'une sortie exporté par l'appli TrailPoche (ou ses fichiers <code>acc_</code>, <code>baro_</code>, <code>gps_</code> et <code>session.json</code>).
+      Vous pouvez en ouvrir plusieurs pour comparer vos courbes pente → vitesse.</p>
+    <p class="discret">Tout est calculé sur cet ordinateur ; aucune donnée ne part sur Internet. Seul le fond de carte se charge depuis OpenStreetMap si vous êtes connecté.</p>
+    <div id="depot" class="depot">Déposer les fichiers ici</div>
+    <p id="etat" class="etat"></p>
+  </section>
+
+  <section id="vue" class="hidden">
+    <div id="titre-sortie" class="titre-sortie"></div>
+    <div id="tuiles" class="tuiles"></div>
+    <div id="sources" class="sources"></div>
+    <nav class="onglets" id="onglets">
+      <button data-o="profil" class="actif">Profil</button>
+      <button data-o="segments">Montées et descentes</button>
+      <button data-o="pente">Pente → vitesse</button>
+      <button data-o="carte">Carte</button>
+      <button data-o="reglages">Réglages</button>
+      <button data-o="exports">Exports</button>
+    </nav>
+
+    <div class="onglet" id="o-profil">
+      <div class="outils">
+        <span>Axe :</span>
+        <label><input type="radio" name="axe" value="temps" checked> heure</label>
+        <label><input type="radio" name="axe" value="distance"> distance</label>
+        <span class="sep"></span>
+        <label><input type="checkbox" id="c-allure"> vitesse en allure (min/km)</label>
+        <span class="sep"></span>
+        <button id="b-zoom0" class="petit">Tout afficher</button>
+        <span class="aide">Glissez sur un graphique pour zoomer ; double-clic pour revenir.</span>
+      </div>
+      <div id="selection" class="selection"></div>
+      <div id="graphes"></div>
+    </div>
+
+    <div class="onglet hidden" id="o-segments">
+      <div class="outils">
+        <label><input type="checkbox" class="f-type" value="montée" checked> montées</label>
+        <label><input type="checkbox" class="f-type" value="descente" checked> descentes</label>
+        <label><input type="checkbox" class="f-type" value="plat" checked> plats</label>
+        <span class="aide">Cliquez sur une ligne pour la voir sur le profil. Cliquez sur un en-tête pour trier.</span>
+      </div>
+      <div id="bilan-types" class="bilan-types"></div>
+      <div class="table-defil"><table id="t-segments"></table></div>
+    </div>
+
+    <div class="onglet hidden" id="o-pente">
+      <div class="outils">
+        <span>Variable :</span>
+        <select id="s-var">
+          <option value="v">vitesse horizontale (km/h)</option>
+          <option value="vz">vitesse verticale (m/h)</option>
+          <option value="gap">vitesse équivalente à plat, GAP (km/h)</option>
+          <option value="cad">cadence (pas/min)</option>
+          <option value="course">part de course (%)</option>
+        </select>
+        <label><input type="checkbox" id="c-parties" checked> comparer 1re / 2e moitié (fatigue)</label>
+        <label><input type="checkbox" id="c-autres"> superposer les autres sorties ouvertes</label>
+      </div>
+      <p class="aide">Médiane des secondes en mouvement par classe de pente de 2,5 % (zone : 1er–3e quartile). Classes de moins de 20 s masquées.</p>
+      <div id="g-pente"></div>
+      <div id="g-temps-pente"></div>
+      <div class="table-defil"><table id="t-pente"></table></div>
+    </div>
+
+    <div class="onglet hidden" id="o-carte">
+      <div class="outils">
+        <span>Couleur :</span>
+        <select id="s-couleur">
+          <option value="pente">pente</option>
+          <option value="regime">allure (course, marche, arrêt)</option>
+          <option value="vz">vitesse verticale</option>
+          <option value="segment">montées et descentes</option>
+        </select>
+        <span id="legende-carte" class="legende"></span>
+      </div>
+      <div id="carte"></div>
+    </div>
+
+    <div class="onglet hidden" id="o-reglages">
+      <form id="f-reglages" class="reglages"></form>
+      <div class="outils"><button id="b-recalc" class="bouton principal">Recalculer</button><button id="b-defauts" class="bouton">Valeurs par défaut</button></div>
+    </div>
+
+    <div class="onglet hidden" id="o-exports">
+      <div class="exports">
+        <button class="bouton" data-ex="segments">Tableau des segments (CSV)</button>
+        <button class="bouton" data-ex="secondes">Données seconde par seconde (CSV)</button>
+        <button class="bouton" data-ex="gpx">Trace GPX avec l'altitude recalée</button>
+        <button class="bouton" data-ex="pente">Courbe pente → vitesse (CSV)</button>
+      </div>
+      <p class="aide">Les CSV utilisent le point-virgule et la virgule décimale : ils s'ouvrent directement dans Excel.</p>
+      <div id="infos-techniques" class="infos"></div>
+    </div>
+  </section>
+</main>
+<div id="attente" class="attente hidden"><div class="spin"></div><div id="attente-txt">Lecture…</div></div>
+<script>/*UPLOT_JS*/</script>
+<script>/*LEAFLET_JS*/</script>
+<script>/*MOTEUR*/</script>
+<script>/*UI*/</script>
+</body>
+</html>

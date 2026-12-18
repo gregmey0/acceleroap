@@ -1,8 +1,9 @@
 # AccéléroAP
 
-> Ce dépôt contient deux logiciels indépendants : **AccéléroAP** (ce document, dossiers
-> `android/`, `analyse/`, `docs/`) et **ActiPoche Lab** (dossier [`actipoche/`](actipoche/README.md)).
-> Ils ne partagent aucun fichier : une modification de l'un ne change pas l'autre.
+> Ce dépôt contient trois logiciels indépendants : **AccéléroAP** (ce document, dossiers
+> `android/`, `analyse/`, `docs/`), **ActiPoche Lab** (dossier [`actipoche/`](actipoche/README.md))
+> et **TrailPoche**, analyse fine des montées et descentes en trail (dossier [`trail/`](trail/README.md)).
+> Ils ne partagent aucun fichier : une modification de l'un ne change pas les autres.
 
 Mesure de l'activité physique au travail avec l'accéléromètre du téléphone.
 

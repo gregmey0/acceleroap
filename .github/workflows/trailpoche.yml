@@ -1,0 +1,110 @@
+# TrailPoche : logiciel indépendant, rangé dans le dossier trail/.
+# Ne se lance que lorsque trail/ (ou ce fichier) change, sur n'importe quelle branche.
+# Vérifie le moteur d'analyse sur des sorties simulées, compile l'appli Android, puis
+# publie l'APK et le logiciel PC (une page HTML) dans « Releases », version « trailpoche ».
+name: TrailPoche
+
+on:
+  push:
+    paths:
+      - "trail/**"
+      - ".github/workflows/trailpoche.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: trail/analyse
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Construire la page et vérifier qu'elle est à jour dans le dépôt
+        run: |
+          npm install --no-save uplot@1.6.31 leaflet@1.9.4
+          node construire.mjs
+          git diff --exit-code -- TrailPoche_Analyse.html ../android/app/src/main/assets/analyse.html || (echo "Lancez « node construire.mjs » puis validez les fichiers produits." && exit 1)
+      - name: Moteur sur sorties simulées (poche arrière + GPS ; sac poitrine + GPX montre)
+        run: |
+          pip install numpy
+          python tests/simulateur.py "$RUNNER_TEMP/sim1"
+          node tests/test_moteur.cjs "$RUNNER_TEMP/sim1"
+          python tests/simulateur.py "$RUNNER_TEMP/sim2" --emplacement sac_poitrine --sans-gps
+          node tests/test_moteur.cjs "$RUNNER_TEMP/sim2" --gpx
+      - name: Page dans un navigateur (Chromium)
+        run: |
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+          node tests/test_page.cjs "$RUNNER_TEMP/sim1" "$RUNNER_TEMP/captures"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrailPoche-Analyse
+          path: trail/analyse/TrailPoche_Analyse.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrailPoche-Exemple
+          path: ${{ runner.temp }}/sim1/TrailPoche_*.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TrailPoche-Captures
+          path: ${{ runner.temp }}/captures
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: trail/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tester et compiler l'APK
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk TrailPoche.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrailPoche-Android
+          path: trail/android/TrailPoche.apk
+
+  publier:
+    needs: [analyse, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: TrailPoche-Android
+      - uses: actions/download-artifact@v4
+        with:
+          name: TrailPoche-Analyse
+      - uses: actions/download-artifact@v4
+        with:
+          name: TrailPoche-Exemple
+      - name: Publier dans « Releases » (version trailpoche)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv TrailPoche_*.zip Exemple_sortie_simulee.zip
+          sha256sum TrailPoche.apk TrailPoche_Analyse.html | tee SHA256.txt
+          gh release delete trailpoche --yes --cleanup-tag || true
+          gh release create trailpoche TrailPoche.apk TrailPoche_Analyse.html Exemple_sortie_simulee.zip SHA256.txt \
+            --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "TrailPoche – version de test" \
+            --notes "Compilé automatiquement depuis le dossier trail/ (branche ${GITHUB_REF_NAME}, commit ${GITHUB_SHA::7}). TrailPoche.apk : appli Android fr.lapec.trailpoche (clé de test, installable à côté d'AccéléroAP et d'ActiPoche). TrailPoche_Analyse.html : logiciel d'analyse pour ordinateur, à ouvrir dans Edge, Chrome ou Firefox, hors ligne. Exemple_sortie_simulee.zip : une sortie simulée pour essayer le logiciel."

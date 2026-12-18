@@ -23,3 +23,11 @@ actipoche/android/.idea/
 actipoche/analyse/build/
 actipoche/analyse/dist/
 actipoche/analyse/node_modules/
+# TrailPoche (dossier trail/)
+trail/android/.gradle/
+trail/android/build/
+trail/android/app/build/
+trail/android/local.properties
+trail/android/.idea/
+trail/analyse/node_modules/
+trail/analyse/package-lock.json

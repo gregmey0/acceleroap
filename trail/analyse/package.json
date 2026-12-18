@@ -1,0 +1,6 @@
+{
+  "name": "trailpoche-analyse",
+  "private": true,
+  "description": "Moteur et page d'analyse TrailPoche (construire : node construire.mjs)",
+  "license": "UNLICENSED"
+}
