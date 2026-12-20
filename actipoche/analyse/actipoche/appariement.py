@@ -210,6 +210,17 @@ def compare(results,out,cfg,minimum,links,log=print):
             'confusion':pd.DataFrame(conf),'appariement':pd.DataFrame([
                 dict(participant=k,fichier=v[0].name,correction_ceinture_s=v[1],minimum_commun_min=minimum)
                 for k,v in sorted(links.items())])}
+    interruptions = []
+    for pid, result in results['ceinture'].items():
+        meta = result.meta
+        for start, stop in meta.get('interruptions_cwa', []):
+            interruptions.append(dict(participant=pid,
+                debut=pd.Timestamp(round(start), unit='ms').isoformat(timespec='milliseconds'),
+                fin=pd.Timestamp(round(stop), unit='ms').isoformat(timespec='milliseconds'),
+                duree_s=round((stop-start)/1000, 3), total_fichier_s=meta['interruption_s'],
+                pct_fichier=meta['interruption_pct']))
+    if interruptions:
+        tables['interruptions_cwa'] = pd.DataFrame(interruptions)
     with pd.ExcelWriter(out/'comparaison.xlsx',engine='openpyxl') as writer:
         for name,df in tables.items():
             df.to_csv(out/(name+'.csv'),index=False)

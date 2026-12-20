@@ -45,6 +45,28 @@ def blocks(path):
     return raw[skip:].reshape(-1,512)
 
 
+def _segment(offset, secs, n, hz):
+    """Calculer les bords des blocs sans interpoler entre deux enregistrements."""
+    # Interpolation locale entre les horodatages corrigés de deux blocs.
+    anchors = np.arange(len(offset))*n + offset
+    # À 100 Hz, deux blocs de 80 mesures peuvent partager la même seconde.
+    distinct = np.r_[True, np.diff(anchors)!=0]
+    if np.any((~distinct[1:]) & (np.diff(secs)!=0)):
+        raise ValueError('Horodatages CWA contradictoires')
+    anchors, secs = anchors[distinct], secs[distinct]
+    if np.any(np.diff(anchors)<=0):
+        raise ValueError('Repères temporels non croissants')
+    samples = np.arange(len(offset)+1)*n
+    times = np.interp(samples, anchors, secs)
+    for k in (0,-1):
+        outside = samples<anchors[0] if k==0 else samples>anchors[-1]
+        times[outside]=secs[k]+(samples[outside]-anchors[k])/hz
+    widths = np.diff(times)*1000
+    if np.any((widths<0.8*n*1000/hz)|(widths>1.2*n*1000/hz)):
+        raise ValueError('Rupture temporelle CWA, vérifier le fichier original')
+    return times
+
+
 def read_cwa(path, correction_s=0):
     path = Path(path)
     b = blocks(path)
@@ -56,8 +78,7 @@ def read_cwa(path, correction_s=0):
         return int(a[0])
     if not np.all(field(0,'<u4')==0x01fc5841) or np.any(b.view('<u2').sum(axis=1)%65536):
         raise ValueError('Bloc AX absent ou somme de contrôle CWA invalide')
-    if np.any(np.diff(field(10,'<u4'))!=1):
-        raise ValueError('Séquence de blocs CWA discontinue')
+    seq = field(10,'<u4')
     constant(field(6,'<u4'))
     packing = constant(b[:,25])
     n = constant(field(28,'<u2'))
@@ -79,27 +100,29 @@ def read_cwa(path, correction_s=0):
     fraction = np.where(raw&32768,(raw&32767)/32768.,0.)
     offset = field(26,'<i2') + np.floor(fraction*hz)
     secs = np.asarray(days)[index]*86400 + hh*3600 + mm*60 + ss + fraction
-    # Interpolation locale entre les horodatages corrigés de deux blocs.
-    anchors = np.arange(len(b))*n + offset
-    # À 100 Hz, deux blocs de 80 mesures peuvent partager la même seconde.
-    distinct = np.r_[True, np.diff(anchors)!=0]
-    if np.any((~distinct[1:]) & (np.diff(secs)!=0)):
-        raise ValueError('Horodatages CWA contradictoires')
-    anchors, secs = anchors[distinct], secs[distinct]
-    if np.any(np.diff(anchors)<=0):
-        raise ValueError('Repères temporels non croissants')
-    samples = np.arange(len(b)+1)*n
-    times = np.interp(samples, anchors, secs)
-    for k in (0,-1):
-        outside = samples<anchors[0] if k==0 else samples>anchors[-1]
-        times[outside]=secs[k]+(samples[outside]-anchors[k])/hz
-    widths = np.diff(times)*1000
-    if np.any((widths<0.8*n*1000/hz)|(widths>1.2*n*1000/hz)):
-        raise ValueError('Rupture temporelle CWA, vérifier le fichier original')
-    times = times[:-1]*1000 + correction_s*1000
+    cuts = np.flatnonzero(np.diff(seq) != 1) + 1
+    bounds = np.r_[0, cuts, len(b)]
+    times = np.empty(len(b))
+    widths = np.empty(len(b))
+    gaps = []
+    end = None
+    for lo, hi in zip(bounds, bounds[1:]):
+        edges = (_segment(offset[lo:hi], secs[lo:hi], n, hz) + correction_s)*1000
+        if end is not None:
+            if edges[0] < end - 0.001:
+                raise ValueError("Séquences CWA qui se chevauchent ou horloge en recul. Vérifiez le fichier original.")
+            if edges[0] > end + 0.001:
+                gaps.append((float(end), float(edges[0])))
+        times[lo:hi] = edges[:-1]
+        widths[lo:hi] = np.diff(edges)
+        end = edges[-1]
+    duration = float(end - times[0])
+    lost = sum(stop-start for start, stop in gaps)
     code_id = 'CWA_' + re.sub(r'[^A-Za-z0-9_-]', '_', path.stem)
     meta = dict(participant=code_id, source_capteur='Axivity CWA', fuseau='UTC',
                 horloge='heure du capteur, sans conversion', frequence_nominale_hz=hz,
+                interruptions_cwa=gaps, sequences_cwa=len(bounds)-1,
+                interruption_s=round(lost/1000,3), interruption_pct=round(100*lost/duration,5),
                 correction_s=correction_s, blocs_ax=len(b), mesures=len(b)*n, echelle_lsb_g=scale)
     result = ExportData(meta,{},[str(path)])
     for d in range(int(times[0]//86400000),int((times[-1]+widths[-1]*(n-1)/n)//86400000)+1):

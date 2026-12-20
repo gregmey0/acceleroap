@@ -52,3 +52,40 @@ def test_cwa(tmp_path,packed):
         f.write(b'X')
     with pytest.raises(ValueError,match='contrôle'):
         read_export(p)
+
+
+@pytest.mark.parametrize('packed',[True,False])
+def test_cwa_restart(tmp_path,packed):
+    from actipoche.cwa import read_cwa
+    from actipoche.analyse import analyse_participant
+    path = tmp_path/'resume.cwa'
+    example(path,packed)
+    data = path.read_bytes()
+    # Une interruption de moins d'une seconde doit aussi exclure la minute touchée.
+    i = 1024 + 20*512
+    tail = bytearray(data[i+512:])
+    for j in range(len(tail)//512):
+        struct.pack_into('<I',tail,512*j+10,j)
+        check = -sum(struct.unpack_from('<255H',tail,512*j)) & 65535
+        struct.pack_into('<H',tail,512*j+510,check)
+    path.write_bytes(data[:i]+tail)
+    exp = read_cwa(path)
+    assert exp.meta['sequences_cwa']==2
+    assert exp.meta['interruption_s']==pytest.approx(1.2 if packed else 0.8)
+    t,_ = concat_raw(exp.days['2024-01-05'])
+    assert np.max(np.diff(t))==pytest.approx(exp.meta['interruption_s']*1000+10,abs=0.01)
+    cfg = load_config()
+    cfg['comptes']['actif']=False
+    res = analyse_participant(exp,cfg)
+    assert '2024-01-05' not in res.minutes
+    assert '2024-01-06' in res.minutes
+
+
+def test_repeated_recording_rejected(tmp_path):
+    from actipoche.cwa import read_cwa
+    path = tmp_path/'overlap.cwa'
+    example(path)
+    data = path.read_bytes()
+    path.write_bytes(data+data[1024:])
+    with pytest.raises(ValueError,match='chevauchent'):
+        read_cwa(path)

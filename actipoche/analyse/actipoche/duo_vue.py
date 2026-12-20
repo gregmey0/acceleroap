@@ -65,5 +65,17 @@ def dashboard(root,tables,minimum,cfg):
     payload['pose_enabled']=cfg.get('non_port',{}).get('regle_telephone_pose',True)
     payload.update(minimum=minimum,seuils=cfg['seuils_enmo'][cfg['intensite']['jeu_enmo']])
     template=(Path(__file__).with_name('static')/'comparaison.html').read_text(encoding='utf8')
+    if 'interruptions_cwa' in tables:
+        from html import escape
+        quality = ['<section><h2>Interruptions de la ceinture</h2>',
+                   '<p>Bilan du CWA entier, y compris hors séances du téléphone. Les minutes touchées sont exclues des deux séries. Aucune valeur ajoutée.</p>']
+        for pid, group in tables['interruptions_cwa'].groupby('participant'):
+            first = group.iloc[0]
+            quality.append(f"<details><summary>{escape(str(pid))} · {len(group)} interruption(s) · "
+                           f"{first.total_fichier_s:.2f} s ({first.pct_fichier:.3f} % du fichier) · Voir les horaires</summary>")
+            for gap in group.itertuples():
+                quality.append(f"<p>{gap.debut.replace('T',' ')} → {gap.fin.replace('T',' ')} · {gap.duree_s:.2f} s</p>")
+            quality.append('</details>')
+        template = template.replace('<main>', '<main>'+''.join(quality)+'</section>', 1)
     (root/'comparaison.html').write_text(template.replace('/*DATA*/null',json.dumps(payload,ensure_ascii=False,allow_nan=False).replace('<','\\u003c')),encoding='utf8')
 
