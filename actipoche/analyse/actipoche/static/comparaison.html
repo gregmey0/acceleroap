@@ -38,6 +38,7 @@ label{font-weight:600;font-size:14px}.row{gap:9px}.row+.row{margin-top:14px}
 <p id="statusDay"></p><div class="row"><label for="signal">Profil minute par minute</label><select id="signal"><option value="2">ENMO (mg)</option><option value="4">Pas / min</option><option value="6">MAD (mg)</option></select></div>
 <div class="legend"><b class="tel">Téléphone</b><b class="belt">Ceinture</b><b class="amber">Téléphone posé</b><span>Gris · minutes non comparables</span></div>
 <div class="row"><button id="applyCut" class="primary" disabled>Exclure la plage</button><button id="undoCut" disabled>Annuler le dernier retrait du jour</button><span id="rangeInfo" role="status"></span></div>
+<div id="sync" style="padding:12px;background:#effaf7;border-radius:10px;margin-bottom:12px"></div>
 <div id="timeline"></div><p id="cursor"></p><div id="pair" class="scroll"></div><p class="muted">Écart = téléphone − ceinture. Les écarts de pourcentage sont en points.</p></section>
 <details><summary>Statistiques et contrôle de la sélection</summary>
 <p>Chaque participant pèse autant dans la moyenne. Les journées sous le seuil restent consultables et sont exclues des statistiques.</p>
@@ -197,6 +198,42 @@ function selectRows(){
  $('pose').disabled=!D.pose_enabled
  $('rule').textContent=D.pose_enabled?'Pose estimée à partir de '+D.pose_duration+' min consécutives de signal très stable. Le non-port général et les minutes incomplètes restent écartés.':'Détection des poses désactivée dans les paramètres de cette analyse.'
 }
+function alignInfo(d,field){
+ const rows=d.trace.filter(a=>kept(d,a)),times=new Map(rows.map(a=>[a[0],a]))
+ const windows=[]
+ for(const [m] of rows){
+  if(windows.length&&windows.at(-1)[1]===m-1)windows.at(-1)[1]=m
+  else windows.push([m,m])
+ }
+ const spans=windows.slice(0,6).map(([a,b])=>hm(a)+'–'+hm(b+1)).join('  ·  ')
+ // Comparer chaque décalage sur les mêmes minutes, sans franchir une coupure.
+ const samples=rows.filter(([t])=>{
+  for(let i=-5;i<=5;i++)if(!times.has(t+i))return false
+  return true
+ })
+ const scores=[]
+ if(samples.length>=20){
+  for(let lag=-5;lag<=5;lag++){
+   const x=samples.map(a=>a[field]),y=samples.map(a=>times.get(a[0]+lag)[field+1])
+   const u=mean(x),v=mean(y)
+   let xy=0,xx=0,yy=0
+   for(let i=0;i<x.length;i++){
+    xy+=(x[i]-u)*(y[i]-v);xx+=(x[i]-u)**2;yy+=(y[i]-v)**2
+   }
+   if(xx>1e-6&&yy>1e-6)scores.push({lag,r:xy/Math.sqrt(xx*yy)})
+  }
+ }
+ const zero=scores.find(s=>s.lag===0)
+ scores.sort((a,b)=>b.r-a.r)
+ const best=scores[0]
+ let msg='Décalage indéterminé · signal peu variable ou trop court'
+ if(zero){
+  msg='Corrélation à la même heure  '+f(zero.r)
+  if(best.r<.5||best.r-scores[1]?.r<.08||scores.length!==11)msg+=' · décalage incertain'
+  else msg+=best.lag===0?' · pics compatibles avec un alignement à la minute':' · pics ceinture '+Math.abs(best.lag)+' min '+(best.lag>0?'plus tard':'plus tôt')+' (r = '+f(best.r)+')'
+ }
+ $('sync').textContent=(spans?spans+(windows.length>6?' …':'')+'  |  ':'')+msg+' · estimation visuelle et corrélation sur ±5 min, sans ajustement automatique. Correction CWA appliquée au départ : '+(d.correction_ceinture_s||0)+' s.'
+}
 function detail(d){
  if(!d)return
  focus=keyOf(d)
@@ -207,6 +244,7 @@ function detail(d){
  $('statusDay').textContent=d.decision+' · '+d.commun_min+' min communes · '+d.pose_min+' min de pose '+(removeDown?'écartées':'incluses')+' · '+d.removed+' min retirées manuellement · '+d.capteur
  table('pair',['Mesure','Téléphone','Ceinture','Écart'],Object.entries(D.labels).map(([k,label])=>[label,...['telephone','ceinture','ecart'].map(a=>f(d[k+'_'+a]))]))
  const data=d.trace,field=+$('signal').value||2
+ alignInfo(d,field)
  $('cursor').textContent=''
  $('timeline').onpointermove=null; if(!data.length){$('timeline').textContent='Aucune minute comparable sur cette journée.';return}
  const first=data[0][0],last=data.at(-1)[0],step=870/(last-first+1),x=m=>108+(m-first)*step
@@ -410,6 +448,12 @@ function draw(){
 }
 $('note').textContent='Seuils ENMO en mg · '+[D.seuils.leger,D.seuils.modere,D.seuils.vigoureux].map(f).join(' / ')+' · époques de 60 s. Chaque minute exige le port estimé et au moins 90 % des échantillons attendus après rééchantillonnage sur les deux appareils. Les heures locales ambiguës sont exclues. Faible activité ne signifie pas nécessairement posture assise. Pas et accord exploratoires. Les deux explorateurs indépendants utilisent tout le port disponible sur leur appareil.'
 $('metric').onchange=draw
+if(D.focus_mode){
+ document.querySelectorAll?.('nav a[href$="explorateur.html"]').forEach(a=>a.remove())
+ $('note').textContent=$('note').textContent.split('Les deux explorateurs')[0]+'Mode rapide · calibration et non-port de la ceinture estimés sur les plages du téléphone uniquement. La durée ceinture est limitée à ces plages.'
+ $('person').value=original[0].participant
+ if(!saved)focus=keyOf(original.find(d=>d.commun_min)||original.find(d=>d.trace.length)||original[0])
+}
 if(saved){
  document.querySelectorAll?.('nav a').forEach(a=>a.remove())
  removeDown=saved.removeDown;focus=saved.focus
