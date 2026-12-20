@@ -73,16 +73,33 @@ def analyse_participant(exp, cfg: dict, log=print, *, keep_short=False) -> Parti
         log(f"{pid} · {meta['source_capteur']} · heures du capteur · seuils {cfg['intensite']['jeu_enmo']} · nuits incluses si période complète")
         res.messages.append(f"Ceinture · correction de {meta.get('correction_s',0)} s sur les heures du capteur. Faible activité incluant le sommeil éventuel. Pas exploratoires.")
 
+    gaps = meta.get("interruptions_cwa", []) if is_cwa else []
+    if gaps:
+        msg = (f"{len(gaps)} interruption(s) CWA · {meta['interruption_s']:.2f} s "
+               f"({meta['interruption_pct']:.3f} % du fichier). Minutes touchées exclues.")
+        log(msg)
+        res.messages.append(msg)
+
     # ---- passe 1 : rééchantillonnage de chaque jour + fenêtres immobiles
     resampled = {}
     windows = []
     for date in sorted(exp.days):
         day = exp.days[date]
         t, xyz = concat_raw(day)
+        if gaps and len(t):
+            # Retirer toute minute touchée avant calibration, filtrage et calcul des pas.
+            # Une même minute peut contenir plusieurs interruptions.
+            keep = np.ones(len(t), dtype=bool)
+            for start, stop in gaps:
+                a, b = np.searchsorted(t, [math.floor(start/60000)*60000, math.ceil(stop/60000)*60000])
+                keep[a:b] = False
+            if not keep.all():
+                t, xyz = t[keep], xyz[keep]
         if len(t) < fs * 60:
             res.messages.append(f"{date} : moins d'une minute de données, jour ignoré")
             continue
-        r = resample(t, xyz, fs, cfg["signal"]["trou_max_s"])
+        limit = cfg["signal"]["trou_max_s"]
+        r = resample(t, xyz, fs, min(1.0, limit) if gaps else limit)
         resampled[date] = r
         del t, xyz
         if cfg["signal"]["autocalibration"]:
