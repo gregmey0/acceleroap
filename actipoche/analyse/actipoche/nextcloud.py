@@ -102,13 +102,14 @@ def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
 
 
 def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path,
-                log=print) -> int:
+                log=print, *, files=None) -> int:
     """Télécharge dans `local_dir` les archives nouvelles ou modifiées. Renvoie leur nombre."""
     local = Path(local_dir)
     local.mkdir(parents=True, exist_ok=True)
     state_path = local / STATE
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
-    files = list_zips(webdav_url, user, password)
+    if files is None:
+        files = list_zips(webdav_url, user, password)
     n_new = 0
     base = normalize_url(webdav_url).rstrip("/") + "/"
     for f in files:
