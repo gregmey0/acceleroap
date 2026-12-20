@@ -53,6 +53,7 @@ def dashboard(root,tables,minimum,cfg):
     payload={k:json.loads(tables[k].to_json(orient='records',force_ascii=False))
              for k in ('accord','participants','jours','confusion')}
     from .appariement import LABELS
+    payload['focus_mode'] = tables.get('focus_mode', False)
     payload['labels']=LABELS
     payload['workbook']=workbook_template(LABELS)
     payload['confusion']=json.loads(tables.get('all_conf',tables['confusion']).to_json(orient='records'))
