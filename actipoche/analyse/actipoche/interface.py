@@ -518,8 +518,8 @@ class App:
             window(self)
 
     def _pairs(self):
-        from .duo_ui import mixed_folder, pairing
-        pairing(self, detect=self.v["source"].get()=="dossier" and mixed_folder(self.v["dossier"].get()))
+        from .duo_ui import focus_window
+        focus_window(self)
 
     def _studio(self):
         from .atelier import window
@@ -656,7 +656,7 @@ class App:
         self._log("Terminé. Résultats dans : " + str(self.outputs.get("dossier", "")))
         self.status.set("Démonstration" if self.outputs.get("demo") else "Analyse terminée")
         if self.outputs.get("paired"):
-            self._log("Comparaison terminée. Les rapports des deux appareils sont accessibles depuis le tableau de bord.")
+            self._log("Comparaison terminée. Ouverture des journées et des mesures communes.")
             self._open("explorateur")
             return
         first = next((k for k in ("explorateur", "rapports") if Path(self.outputs.get(k, "")).exists()), None)

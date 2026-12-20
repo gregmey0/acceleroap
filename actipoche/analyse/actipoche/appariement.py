@@ -23,9 +23,9 @@ for k,n in zip(['sedentaire','leger','modere','vigoureux','mvpa'],
     LABELS['pct_'+k] = n+' (%)'
 
 
-def inventory(folder):
+def inventory(folder, *, files=None):
     phones={}
-    for path in find_exports(folder):
+    for path in (find_exports(folder) if files is None else files):
         if path.suffix.lower()=='.cwa':
             continue
         for pid,dates in peek_export(path):
@@ -250,3 +250,68 @@ def run_pairs(phones,links,dest,minimum,config='',participants='',log=print):
     return dict(explorateur=root/'comparaison.html',excel=root/'comparaison.xlsx',dossier=root,
                 rapports=root/'telephone'/'rapports'/'index.html',paired=True)
 
+
+
+class SelectedBlocks:
+    """Tranches disjointes du même index AX, bornes en heure civile du capteur."""
+    def __init__(self, source, minutes):
+        self.source = source
+        starts = np.unique(minutes)
+        groups = np.split(starts, np.flatnonzero(np.diff(starts) != 1) + 1)
+        self.ranges = [(source.start + int(g[0])*60000, source.start + (int(g[-1])+1)*60000)
+                       for g in groups if len(g)]
+
+    def read(self):
+        from copy import copy
+        times, axes = [], []
+        for start, end in self.ranges:
+            part = copy(self.source)
+            part.start, part.end = start, end
+            t, xyz = part.read()
+            times.append(t)
+            axes.append(xyz)
+        return np.concatenate(times), np.concatenate(axes)
+
+
+def restrict_cwa(belt, phone, log):
+    total = len(belt.days)
+    for date, day in list(belt.days.items()):
+        frame = phone.minutes.get(date)
+        if frame is not None:
+            local = frame.t_local.dt.tz_localize(None)
+            clock = local[frame.has_data & frame.periode & ~local.duplicated(keep=False)]
+            if len(clock):
+                selected = SelectedBlocks(day.raw[0], (clock.dt.hour*60 + clock.dt.minute).to_numpy())
+                day.raw = [selected]
+                log(f"{date} · {len(selected.ranges)} plage(s) · {len(clock)} min à lire")
+                continue
+        del belt.days[date]
+    log(f"Ceinture · {len(belt.days)} jour(s) à décoder sur {total}")
+
+
+def run_focus(phones, pid, path, offset, dest, minimum, config='', log=print):
+    from .analyse import analyse_participant
+    cfg = load_config(config or None)
+    if cfg['epoques']['classification_s'] != 60 or not 1 <= minimum <= 1440:
+        raise ValueError("Époques de 60 s et minimum commun entre 1 et 1 440 min requis.")
+    links = {pid: (Path(path), offset)}
+    log(f"{pid} · lecture des archives téléphone")
+    phone = analyse_participant(next(batches(phones, links, 'telephone'))[1], cfg, log, keep_short=True)
+    if not phone.minutes:
+        raise ValueError("Aucune journée exploitable dans les archives du téléphone.")
+    log("Indexation du CWA et recherche des horaires du téléphone…")
+    raw = read_cwa(path, offset)
+    raw.meta['participant'] = pid
+    span = f"{min(raw.days)} au {max(raw.days)}"
+    restrict_cwa(raw, phone, log)
+    belt = analyse_participant(raw, cfg, log, keep_short=True)
+    if not belt.minutes:
+        raise ValueError(f"Aucun chevauchement exploitable. CWA du {span}, téléphone du {min(phone.minutes)} au {max(phone.minutes)}. Vérifiez la date et la correction horaire.")
+    root = Path(dest)/datetime.now().strftime('Comparaison_%Y%m%d_%H%M%S_%f')
+    root.mkdir(parents=True)
+    tables = compare({'telephone': {pid: phone}, 'ceinture': {pid: belt}}, root, cfg, minimum, links, log)
+    tables['focus_mode'] = True
+    from .duo_vue import dashboard
+    dashboard(root, tables, minimum, cfg)
+    return dict(explorateur=root/'comparaison.html', excel=root/'comparaison.xlsx',
+                dossier=root, paired=True, focus_mode=True)
