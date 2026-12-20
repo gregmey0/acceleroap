@@ -270,3 +270,148 @@ def pairing(app, detect=False):
     reset()
     if detect:
         scan()
+
+
+def cloud_phones(settings, password, cache):
+    from .nextcloud import list_zips, sync_folder
+    url, user = settings['webdav'].strip(), settings['utilisateur'].strip()
+    files = list_zips(url, user, password)
+    sync_folder(url, user, password, cache, log=lambda _: None, files=files)
+    # Ne pas associer les ZIP d'une ancienne étude restés sur ce PC.
+    return inventory(cache, files=[cache / f['nom'] for f in files])
+
+
+def focus_window(app):
+    import queue
+    import threading
+    from tkinter import simpledialog
+    from .appariement import run_focus
+
+    settings = app._settings()
+    cloud = settings['source'] == 'nextcloud'
+    base = settings.get('base') if settings['sortie'] == 'base' else None
+    dest = Path(base).parent if base else Path(settings['resultats']) if settings.get('resultats') else None
+    cache = dest / 'archives_recues' if dest else None
+    win = tk.Toplevel(app.root)
+    win.title("ActiPoche Lab · Comparer les capteurs")
+    win.transient(app.root)
+    win.grab_set()
+    tk.Label(win, text="Téléphone  ×  Ceinture", anchor="w", bg="#161B42", fg="#58F3CE",
+             font=("Segoe UI", 16, "bold"), padx=22, pady=14).pack(fill='x')
+    body = ttk.Frame(win, padding=18)
+    body.pack(fill='both', expand=True)
+    body.columnconfigure(0, weight=1)
+    phones = {}
+    selected = tk.StringVar()
+    belt = tk.StringVar()
+    status = tk.StringVar(value="Choisis la source des archives ActiPoche.")
+    busy = False
+
+    def load(folder=None, remote=False):
+        nonlocal busy
+        if busy:
+            return
+        password = None
+        if remote:
+            if not cache or not settings.get('webdav') or not settings.get('utilisateur'):
+                messagebox.showinfo("Nextcloud", "Renseigne le dépôt Nextcloud, le compte et la destination sur l’écran principal.", parent=win)
+                return
+            password = simpledialog.askstring("Nextcloud", "Mot de passe d’application · "+settings['utilisateur'], show="•", parent=win)
+            if not password:
+                return
+        elif not folder:
+            return
+        busy = True
+        selected.set('')
+        codes.configure(values=())
+        phones.clear()
+        status.set("Synchronisation des ZIP Nextcloud…" if remote else "Lecture des identifiants…")
+        result = queue.Queue()
+
+        def scan():
+            try:
+                result.put(cloud_phones(settings, password, cache) if remote else inventory(folder))
+            except Exception as exc:
+                result.put(str(exc))
+
+        def poll():
+            nonlocal busy
+            if result.empty():
+                win.after(100, poll)
+                return
+            busy = False
+            data = result.get()
+            if isinstance(data, str):
+                status.set(data)
+                return
+            phones.update(data)
+            codes.configure(values=sorted(phones))
+            if len(phones) == 1:
+                selected.set(next(iter(phones)))
+            status.set(f"{len(phones)} participant(s) · " + ("Nextcloud à jour" if remote else str(folder)))
+
+        threading.Thread(target=scan, daemon=True).start()
+        win.after(100, poll)
+
+    def choose():
+        path = filedialog.askopenfilename(parent=win, title="Enregistrement continu de la ceinture",
+                                          filetypes=[("Axivity CWA", "*.cwa")])
+        if path:
+            belt.set(path)
+
+    def start():
+        pid = selected.get()
+        if busy or pid not in phones or not Path(belt.get()).is_file():
+            messagebox.showinfo("Comparaison", "Choisis un participant et son fichier CWA.", parent=win)
+            return
+        try:
+            offset, threshold = int(seconds.get()), int(minimum.get())
+            if not 1 <= threshold <= 1440 or abs(offset) > 86400:
+                raise ValueError
+        except ValueError:
+            messagebox.showinfo("Réglages", "Correction entière de ± 86 400 s maximum et seuil de 1 à 1 440 min.", parent=win)
+            return
+        output = dest or filedialog.askdirectory(parent=win, title="Résultats")
+        if output:
+            path = Path(belt.get())
+            win.destroy()
+            app._start(run_focus, {pid: phones[pid]}, pid, path, offset, output, threshold, settings.get('config'))
+
+    def advanced():
+        if not busy:
+            win.destroy()
+            pairing(app, detect=not cloud and mixed_folder(settings.get('dossier')))
+
+    def title(row, label):
+        ttk.Label(body, text=label, font=('Segoe UI', 11, 'bold')).grid(row=row, columnspan=2, sticky='w', pady=(8,5))
+
+    title(0, "1   Participant ActiPoche")
+    buttons = ttk.Frame(body)
+    buttons.grid(row=1, columnspan=2, sticky='w')
+    for label, fn in [
+        ("Actualiser depuis Nextcloud", lambda: load(remote=True)),
+        ("Déjà synchronisés", lambda: load(cache)),
+        ("Dossier local…", lambda: load(filedialog.askdirectory(parent=win)))
+    ]:
+        ttk.Button(buttons, text=label, command=fn).pack(side='left', padx=(0,5))
+    ttk.Label(body, textvariable=status, wraplength=530).grid(row=2, columnspan=2, sticky='w', pady=6)
+    codes = ttk.Combobox(body, textvariable=selected, state='readonly', height=14)
+    codes.grid(row=3, columnspan=2, sticky='ew')
+    title(4, "2   Ceinture du même participant")
+    ttk.Entry(body, textvariable=belt, state='readonly', width=48).grid(row=5, sticky='ew')
+    ttk.Button(body, text="Choisir le CWA…", command=choose).grid(row=5, column=1, padx=(8,0))
+    title(6, "3   Plages communes")
+    options = ttk.Frame(body)
+    options.grid(row=7, columnspan=2, sticky='w')
+    seconds, minimum = [ttk.Entry(options, width=8) for _ in range(2)]
+    for label, entry, value in [("Correction CWA (s)", seconds, "0"), ("Minimum commun (min/j)", minimum, "240")]:
+        ttk.Label(options, text=label).pack(side='left', padx=(0,6))
+        entry.insert(0,value)
+        entry.pack(side='left', padx=(0,14))
+    ttk.Label(body, wraplength=530, text="Si la ceinture retarde de 2 min, saisis +120. Les journées courtes restent visibles. Tu pourras réintégrer les poses dans le graphique.").grid(row=8, columnspan=2, sticky='w', pady=9)
+    ttk.Button(body, text="Ouvrir les journées", style="Action.TButton", command=start).grid(row=9, columnspan=2, sticky='ew')
+    ttk.Button(body, text="Mode complet · plusieurs participants, GT3X et rapports", command=advanced).grid(row=10,columnspan=2, pady=(10,0))
+    if cloud:
+        status.set("Actualise Nextcloud ou utilise les ZIP déjà synchronisés sur ce PC.")
+    elif settings.get('dossier'):
+        load(settings['dossier'])
