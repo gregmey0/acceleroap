@@ -508,19 +508,20 @@ def _app_browser() -> str | None:
     return next((p for p in map(shutil.which, ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")) if p), None)
 
 
-def open_window(url: str) -> None:
+def open_window(url: str) -> subprocess.Popen | None:
+    """Ouvre la fenêtre du logiciel ; renvoie son processus si elle a son propre navigateur."""
     exe = _app_browser()
     if exe:
         profile = etude.prefs_path().parent / "fenetre"
         try:
             profile.mkdir(parents=True, exist_ok=True)
-            subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900",
+            return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900",
                               "--no-first-run", "--no-default-browser-check", "--disable-sync"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             pass
     webbrowser.open(url)
+    return None
 
 
 def _tk_root():
@@ -563,8 +564,7 @@ def run_app(window: bool = True, on_ready=None, first_wait_s: float = 90.0) -> i
     st.has_dialogs = root is not None
     if on_ready:
         on_ready(url, st)
-    if window:
-        open_window(url)
+    proc = open_window(url) if window else None
     began, seen = time.monotonic(), False
     try:
         while not st.force_stop:
@@ -589,6 +589,8 @@ def run_app(window: bool = True, on_ready=None, first_wait_s: float = 90.0) -> i
     finally:
         srv.shutdown()
         srv.server_close()
+        if st.force_stop and proc is not None:      # contrôle automatique : on referme la fenêtre
+            proc.terminate()
         if root is not None:
             root.destroy()
     return 0

@@ -53,7 +53,7 @@ data class StudyCode(
             val t = text.trim()
             require(t.startsWith(PREFIX)) { "Ce code n'est pas un code AccéléroAP." }
             val j = try {
-                JSONObject(String(Base64.decode(t.removePrefix(PREFIX), Base64.URL_SAFE), Charsets.UTF_8))
+                JSONObject(String(Base64.decode(t.removePrefix(PREFIX), Base64.URL_SAFE), Charsets.UTF_8)).also { check(it.length() > 0) }
             } catch (e: Exception) {
                 throw IllegalArgumentException("Ce code est abîmé ou incomplet. Demandez-en un nouveau.")
             }

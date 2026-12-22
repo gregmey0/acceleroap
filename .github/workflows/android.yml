@@ -15,6 +15,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
     defaults:
@@ -46,6 +47,16 @@ jobs:
         with:
           name: ecrans
           path: android/app/build/ecrans
+      # Hors de main : les images des écrans rejoignent la documentation (docs/ecrans)
+      - name: Ranger les images des écrans dans la documentation
+        if: github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          mkdir -p docs/ecrans && cp android/app/build/ecrans/*.png docs/ecrans/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/ecrans
+          git diff --cached --quiet || { git commit -q -m "Images des écrans de l'appli [skip ci]" && git pull -q --rebase && git push -q; }
       # Signature par votre clé privée si les secrets existent (docs/publication.md), sinon clé de test
       - name: Compiler l'APK
         env:
