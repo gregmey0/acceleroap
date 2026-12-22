@@ -102,8 +102,9 @@ def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
 
 
 def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path,
-                log=print) -> int:
+                log=print, progress=None, cancelled=None) -> int:
     """Télécharge dans `local_dir` les archives nouvelles ou modifiées. Renvoie leur nombre."""
+    step, stop = progress or (lambda *a: None), cancelled or (lambda: False)
     local = Path(local_dir)
     local.mkdir(parents=True, exist_ok=True)
     state_path = local / STATE
@@ -111,7 +112,12 @@ def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path
     files = list_zips(webdav_url, user, password)
     n_new = 0
     base = normalize_url(webdav_url).rstrip("/") + "/"
-    for f in files:
+    for i, f in enumerate(files):
+        if stop():
+            break
+        step(i, len(files), f"Archives Nextcloud : {i + 1} sur {len(files)}")
+        if Path(f["nom"]).name != f["nom"] or f["nom"] in (".", ".."):
+            continue                                   # nom inattendu : jamais hors du dossier local
         dest = local / f["nom"]
         if dest.exists() and state.get(f["nom"]) == f["etag"] and dest.stat().st_size == f["taille"]:
             continue
@@ -126,6 +132,6 @@ def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path
         tmp.replace(dest)
         state[f["nom"]] = f["etag"]
         n_new += 1
-    state_path.write_text(json.dumps(state, indent=1))
+        state_path.write_text(json.dumps(state, indent=1))   # reprise possible après une coupure
     log(f"Nextcloud : {len(files)} archive(s) dans le dépôt, {n_new} téléchargée(s)")
     return n_new

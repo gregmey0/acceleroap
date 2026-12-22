@@ -36,7 +36,8 @@ def test_page_generee(tmp_path):
     hourly = pd.DataFrame({"participant": ["P01"], "date": ["2026-12-07"], "heure": [9], "pas": [500]})
     out = write_explorer(_days(), hourly, tmp_path / "explorateur.html", load_config(None), info)
     html = out.read_text(encoding="utf-8")
-    assert "Chart.js v4" in html and "var Stats" in html
+    assert "var Stats" in html and "var App" in html and "/*__" not in html
+    assert "http://" not in html.replace("http://www.w3.org", "") and "src=\"http" not in html   # rien n'est chargé du réseau
     payload = html.split("const DATA = ", 1)[1].split(";</script>", 1)[0]
     data = json.loads(payload)
     assert len(data["jours"]) == 4 and data["groupements"] == ["groupe"]
@@ -70,7 +71,7 @@ def test_minutes_encodage_aller_retour():
         "valide": [True, True, False, False], "telephone_pose": [False, False, True, False],
         "classe_enmo": [0, 3, 1, np.nan], "posture": [1, 0, np.nan, np.nan], "pas": [0, 120, 999, 0],
     })
-    enc = encode_minutes(m)["P01|2026-12-07"]
+    enc = encode_minutes(m)["P01|telephone|2026-12-07"]
     assert enc["s"] == 540 and enc["n"] == 5
     b, n = base64.b64decode(enc["b"]), enc["n"]
     enmo = np.frombuffer(b[:2 * n], "<u2")

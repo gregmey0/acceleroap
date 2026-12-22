@@ -2,16 +2,18 @@
 
     python -m acceleroap base <dossier_de_depot> --base etude.sqlite
 
-* Le dossier de dépôt est le dossier Nextcloud synchronisé sur l'ordinateur, où
-  l'appli envoie une archive par participant et par journée (ou tout dossier
-  contenant des exports).
-* Seuls les participants qui ont de nouvelles archives sont recalculés ; si les
-  paramètres d'analyse changent, toute la base est recalculée.
-* Clés uniques : (participant, date) pour les jours, (participant, t_ms) pour les
-  minutes. Une journée renvoyée remplace la précédente : jamais de doublon. Si
-  la même journée est présente dans plusieurs archives, leurs signaux sont
-  fusionnés (échantillons dédoublonnés par horodatage).
-* À chaque mise à jour : export Excel complet et rapports HTML à côté de la base.
+* Le dossier de dépôt est le dossier où arrivent les archives (copie Nextcloud ou dossier
+  quelconque contenant des exports).
+* Seuls les participants qui ont de nouvelles archives sont recalculés ; si les paramètres
+  d'analyse changent, tout ce qui peut l'être est recalculé.
+* Clés uniques : (participant, source, date) pour les jours, (participant, source, t_ms) pour
+  les minutes. `source` vaut « telephone » ou « axivity » : les deux mesures d'une même
+  personne ne sont jamais mélangées. Une journée renvoyée remplace la précédente.
+* La base ne perd jamais une journée toute seule. Si une archive n'est plus dans le dossier
+  (archive rangée ailleurs, mauvais dossier choisi), ses journées restent dans la base et
+  l'archive est notée « absente ». Pour écarter des données, on les exclut (avec un motif) ;
+  l'exclusion est tracée et réversible.
+* À chaque mise à jour : export Excel complet, page de résultats et bilans individuels.
 """
 from __future__ import annotations
 
@@ -22,12 +24,19 @@ import math
 import sqlite3
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from . import __version__
 from .analyse import MINUTE_COLUMNS, analyse_participant, participant_summary
 from .lecture import find_exports, merge_exports, peek_export, read_export
+
+SCHEMA = 2
+DATA_TABLES = ("jours", "profil_horaire", "minutes", "qualite")
+_STAMP = ["analyse_le", "version_outil", "parametres"]
+
+
+class Cancelled(Exception):
+    """Mise à jour interrompue par l'utilisateur : ce qui est déjà calculé est gardé."""
 
 
 # --------------------------------------------------------------------------- utilitaires
@@ -56,6 +65,10 @@ def _table_exists(con, table) -> bool:
                        (table,)).fetchone() is not None
 
 
+def _columns(con, table) -> list[str]:
+    return [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+
+
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     for c in df.columns:
@@ -66,191 +79,354 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _upsert(con, table: str, df: pd.DataFrame, keys: list[str], participants: list[str]) -> None:
-    """Remplace toutes les lignes des participants donnés par celles de df."""
+KEYS = {"jours": ["participant", "source", "date"], "profil_horaire": ["participant", "source", "date", "heure"],
+        "minutes": ["participant", "source", "t_ms"], "qualite": ["participant", "source"]}
+
+
+def _store(con, table: str, df: pd.DataFrame, pid: str, source: str, keep_dates: set[str] = frozenset()) -> None:
+    """Remplace les lignes de ce participant et de cette source par celles de df, sauf les
+    dates de `keep_dates`, laissées telles quelles."""
+    if keep_dates and "date" in df:
+        df = df[~df["date"].isin(keep_dates)]
     if not _table_exists(con, table):
         if df.empty:
             return
-        con.execute(pd.io.sql.get_schema(_clean(df), table, keys=keys, con=con))
+        con.execute(pd.io.sql.get_schema(_clean(df), table, keys=KEYS[table], con=con))
     else:
-        existing = {r[1] for r in con.execute(f'PRAGMA table_info("{table}")')}
+        existing = set(_columns(con, table))
         for c in df.columns:
             if c not in existing:
                 con.execute(f'ALTER TABLE "{table}" ADD COLUMN "{c}"')
-    if participants:
-        q = ",".join("?" * len(participants))
-        con.execute(f'DELETE FROM "{table}" WHERE participant IN ({q})', participants)
+    where, args = "participant=? AND source=?", [pid, source]
+    if keep_dates and table != "qualite":
+        where += f" AND date NOT IN ({','.join('?' * len(keep_dates))})"
+        args += sorted(keep_dates)
+    con.execute(f'DELETE FROM "{table}" WHERE {where}', args)
     if not df.empty:
         _clean(df).to_sql(table, con, if_exists="append", index=False)
 
 
+# --------------------------------------------------------------------------- schéma
+def _prepare(con, log) -> bool:
+    """Crée ou met à niveau le schéma. Renvoie True si tout doit être recalculé."""
+    con.execute("CREATE TABLE IF NOT EXISTS infos (cle TEXT PRIMARY KEY, valeur TEXT)")
+    migrated = False
+    if _table_exists(con, "jours") and "source" not in _columns(con, "jours"):
+        log("Base d'une version précédente : mise à niveau (téléphone et Axivity séparés).")
+        jours = pd.read_sql("SELECT * FROM jours", con)
+        app = jours["appareil"].fillna("") if "appareil" in jours else pd.Series("", index=jours.index)
+        ax = set(jours.loc[app.str.startswith("Axivity"), "participant"].astype(str))
+        for t in DATA_TABLES:
+            if not _table_exists(con, t):
+                continue
+            df = pd.read_sql(f'SELECT * FROM "{t}"', con)
+            con.execute(f'DROP TABLE "{t}"')
+            df.insert(1, "source", ["axivity" if str(p) in ax else "telephone" for p in df["participant"]])
+            con.execute(pd.io.sql.get_schema(df, t, keys=KEYS[t], con=con))
+            df.to_sql(t, con, if_exists="append", index=False)
+        migrated = True
+    con.execute("""CREATE TABLE IF NOT EXISTS fichiers (
+        chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)""")
+    have = _columns(con, "fichiers")
+    if "sources" not in have:
+        con.execute("ALTER TABLE fichiers ADD COLUMN sources TEXT")
+        con.execute("DELETE FROM fichiers")   # relues : la source n'était pas notée
+    if "absente" not in have:
+        con.execute("ALTER TABLE fichiers ADD COLUMN absente INTEGER DEFAULT 0")
+    con.execute("""CREATE TABLE IF NOT EXISTS exclusions (
+        participant TEXT, source TEXT, date TEXT, motif TEXT, le TEXT,
+        PRIMARY KEY (participant, source, date))""")
+    con.execute("INSERT OR REPLACE INTO infos VALUES ('schema', ?)", (str(SCHEMA),))
+    return migrated
+
+
 # --------------------------------------------------------------------------- mise à jour
-def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict,
-                    full: bool = False, log=print) -> dict:
+def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full: bool = False, log=print,
+                    progress=None, cancelled=None) -> dict:
+    """`progress(fait, total, texte)` suit l'avancement ; `cancelled()` renvoie True pour arrêter."""
+    step = progress or (lambda *a: None)
+    stop = cancelled or (lambda: False)
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     out_dir = db_path.parent
     con = sqlite3.connect(db_path)
     try:
-        con.execute("CREATE TABLE IF NOT EXISTS infos (cle TEXT PRIMARY KEY, valeur TEXT)")
-        con.execute("""CREATE TABLE IF NOT EXISTS fichiers (
-            chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)""")
-        stored_hash = con.execute("SELECT valeur FROM infos WHERE cle='parametres'").fetchone()
+        full = _prepare(con, log) or full
+        infos = dict(con.execute("SELECT cle, valeur FROM infos"))
         phash = _params_hash(cfg)
-        if stored_hash and stored_hash[0] != phash and not full:
-            log("Les paramètres d'analyse ont changé : toute la base est recalculée.")
+        if infos.get("parametres", phash) != phash and not full:
+            log("Les paramètres d'analyse ont changé : la base est recalculée.")
             full = True
-        stored_version = con.execute("SELECT valeur FROM infos WHERE cle='version_outil'").fetchone()
         # recalcul complet si la version mineure change (nouvelles variables), pas pour un correctif
-        if stored_version and stored_version[0].split(".")[:2] != __version__.split(".")[:2] and not full:
-            log(f"Nouvelle version de l'outil ({stored_version[0]} → {__version__}) : toute la base "
-                "est recalculée pour ajouter les nouvelles variables.")
+        old_v = infos.get("version_outil")
+        if old_v and old_v.split(".")[:2] != __version__.split(".")[:2] and not full:
+            log(f"Nouvelle version de l'outil ({old_v} → {__version__}) : la base est recalculée "
+                "pour ajouter les nouvelles variables.")
             full = True
 
-        known = {r[0]: (r[1], r[2]) for r in con.execute("SELECT chemin, empreinte, participants FROM fichiers")}
+        known = {r[0]: {"fp": r[1], "keys": _split_keys(r[2], r[3]), "dates": _split(r[4]), "absente": bool(r[5])}
+                 for r in con.execute("SELECT chemin, empreinte, participants, sources, dates, absente FROM fichiers")}
+        by_fp = {v["fp"]: k for k, v in known.items()}
         paths = find_exports(input_dir)
         now = dt.datetime.now().isoformat(timespec="seconds")
-        file_part: dict[str, list[str]] = {}
-        touched: set[str] = set()
-        new_rows = []
-        for p in paths:
+        present: dict[str, dict] = {}
+        touched: set[tuple[str, str]] = set()
+        pending: dict[str, tuple] = {}
+        n_new = 0
+        for i, p in enumerate(paths):
+            if stop():
+                raise Cancelled
+            step(i, len(paths), f"Lecture des archives ({i + 1} sur {len(paths)})")
             key = str(p.resolve())
             fp = _fingerprint(p)
-            if key in known and known[key][0] == fp:
-                file_part[key] = [x for x in known[key][1].split("|") if x]
+            old = key if known.get(key, {}).get("fp") == fp else by_fp.get(fp)
+            if old is not None and (old == key or not Path(old).exists()):
+                # déjà analysée (éventuellement déplacée depuis) : rien à recalculer
+                e = known[old]
+                present[key] = e
+                if old != key or e["absente"]:
+                    con.execute("DELETE FROM fichiers WHERE chemin IN (?, ?)", (old, key))
+                    con.execute("INSERT INTO fichiers (chemin, empreinte, participants, sources, dates, vu_le, absente) "
+                                "VALUES (?,?,?,?,?,?,0)", (key, fp, *_join_keys(e["keys"]), "|".join(e["dates"]), now))
+                    known.pop(old)
+                    known[key] = {**e, "absente": False}
                 continue
             try:
                 info = peek_export(p, cfg)
             except Exception as e:  # archive illisible (envoi interrompu…)
-                log(f"  fichier ignoré ({p.name}) : {e}")
+                log(f"  Fichier ignoré ({p.name}) : {e}")
                 continue
-            parts = [pid for pid, _ in info]
-            dates = sorted({d for _, ds in info for d in ds})
-            file_part[key] = parts
-            touched.update(parts)
-            new_rows.append((key, fp, "|".join(parts), "|".join(dates), now))
-        # archives disparues du dossier : on les oublie, leurs participants sont recalculés
-        gone = [k for k in known if k not in file_part]
-        for k in gone:
-            touched.update(x for x in known[k][1].split("|") if x)
-        all_parts = {pid for parts in file_part.values() for pid in parts}
+            keys = [(pid, src) for pid, src, _ in info]
+            dates = sorted({d for *_, ds in info for d in ds})
+            present[key] = {"fp": fp, "keys": keys, "dates": dates, "absente": False}
+            touched.update(keys)
+            n_new += 1
+            pending[key] = (key, fp, *_join_keys(keys), "|".join(dates), now)
+
+        # archives qui ne sont plus dans le dossier : leurs journées restent dans la base
+        gone = {k: v for k, v in known.items() if k not in present}
+        if gone:
+            con.executemany("UPDATE fichiers SET absente=1 WHERE chemin=?", [(k,) for k in gone])
+            n_part = len({pid for v in gone.values() for pid, _ in v["keys"]})
+            log(f"{len(gone)} archive(s) déjà analysée(s) ne sont plus dans ce dossier ({n_part} participant(s)). "
+                "Leurs journées sont conservées dans la base.")
         if full:
-            touched = set(all_parts) | touched
+            touched |= {k for v in present.values() for k in v["keys"]}
+        con.commit()
+
+        updated, failed = [], []
         if not touched:
             log("Aucune nouvelle archive : la base est à jour.")
-            _export(con, out_dir, db_path, cfg, [], log, depot=input_dir)
-            return {"participants_mis_a_jour": []}
-        log(f"{len(new_rows)} archive(s) nouvelle(s) ou modifiée(s) ; "
-            f"{len(touched)} participant(s) à (re)calculer")
-
-        results = []
-        for pid in sorted(touched):
-            files = [Path(k) for k, parts in file_part.items() if pid in parts]
-            if not files:  # plus aucune archive : on retire le participant
-                for t in ("jours", "profil_horaire", "minutes", "qualite"):
-                    if _table_exists(con, t):
-                        con.execute(f'DELETE FROM "{t}" WHERE participant=?', (pid,))
-                log(f"  {pid} : plus d'archive, retiré de la base")
+        else:
+            log(f"{n_new} archive(s) nouvelle(s) ou modifiée(s) ; {len({p for p, _ in touched})} participant(s) à calculer")
+        order = sorted(touched)
+        done: set[tuple[str, str]] = set()
+        for i, (pid, src) in enumerate(order):
+            if stop():
+                raise Cancelled
+            step(i, len(order), f"Analyse de {pid}" + (" (Axivity)" if src == "axivity" else "") + f" : {i + 1} sur {len(order)}")
+            try:
+                _compute(con, pid, src, present, gone, cfg, phash, now, log)
+                updated.append(pid)
+            except Cancelled:
+                raise
+            except Exception as e:  # noqa: BLE001 — un participant en erreur n'arrête pas les autres
+                failed.append(pid)
+                log(f"  {pid} : analyse impossible ({type(e).__name__} : {e})")
                 continue
-            exports = []
-            for f in files:
-                exports.extend(e for e in read_export(f, cfg) if e.participant == pid)
-            merged = merge_exports(exports)
-            if pid not in merged:
-                continue
-            r = analyse_participant(merged[pid], cfg, log=lambda m: log(m))
-            results.append(r)
-            stamp = {"analyse_le": now, "version_outil": __version__, "parametres": phash}
-            days = pd.DataFrame(r.days)
-            for k, v in stamp.items():
-                days[k] = v
-            _upsert(con, "jours", days, ["participant", "date"], [pid])
-            hp = pd.concat(r.hourly, ignore_index=True) if r.hourly else pd.DataFrame()
-            _upsert(con, "profil_horaire", hp, ["participant", "date", "heure"], [pid])
-            mins = []
-            for date, m in r.minutes.items():
-                cols = ["t_ms"] + [c for c in MINUTE_COLUMNS if c in m.columns]
-                mm = m.loc[m["has_data"] | (m["pas"] > 0), cols].copy()
-                mm["t_local"] = mm["t_local"].dt.strftime("%Y-%m-%d %H:%M")
-                mm.insert(0, "date", date)
-                mm.insert(0, "participant", pid)
-                mins.append(mm.rename(columns={"t_local": "minute"}))
-            _upsert(con, "minutes", pd.concat(mins, ignore_index=True) if mins else pd.DataFrame(),
-                    ["participant", "t_ms"], [pid])
-            cal = r.calibration
-            q = pd.DataFrame([{
-                "participant": pid,
-                "telephone": f"{r.meta.get('fabricant', '')} {r.meta.get('modele', '')}".strip(),
-                "emplacement": r.meta.get("emplacement_telephone", ""),
-                "calibration_appliquee": int(bool(cal and cal.applied)),
-                "erreur_calibration_mg": None if cal is None or math.isnan(cal.error_after_mg if cal.applied else cal.error_before_mg)
-                else round(cal.error_after_mg if cal.applied else cal.error_before_mg, 2),
-                "bruit_capteur_mg": None if math.isnan(r.noise_floor_mg) else round(r.noise_floor_mg, 2),
-                "nb_archives": len(files),
-                "messages": " ; ".join(r.messages),
-                "analyse_le": now,
-            }])
-            _upsert(con, "qualite", q, ["participant"], [pid])
+            done.add((pid, src))
+            for key in [k for k, row in pending.items() if set(present[k]["keys"]) <= done]:
+                con.execute("INSERT OR REPLACE INTO fichiers (chemin, empreinte, participants, sources, dates, vu_le, absente) "
+                            "VALUES (?,?,?,?,?,?,0)", pending.pop(key))
+            con.commit()
 
-        con.executemany("INSERT OR REPLACE INTO fichiers VALUES (?,?,?,?,?)", new_rows)
-        if gone:
-            con.executemany("DELETE FROM fichiers WHERE chemin=?", [(k,) for k in gone])
-        con.execute("INSERT OR REPLACE INTO infos VALUES ('parametres', ?)", (phash,))
-        con.execute("INSERT OR REPLACE INTO infos VALUES ('parametres_json', ?)",
-                    (json.dumps(cfg, ensure_ascii=False, default=str),))
-        con.execute("INSERT OR REPLACE INTO infos VALUES ('version_outil', ?)", (__version__,))
+        if not failed:
+            for k, v in (("parametres", phash), ("version_outil", __version__),
+                         ("parametres_json", json.dumps(cfg, ensure_ascii=False, default=str))):
+                con.execute("INSERT OR REPLACE INTO infos VALUES (?, ?)", (k, v))
         con.execute("INSERT OR REPLACE INTO infos VALUES ('derniere_mise_a_jour', ?)", (now,))
         con.commit()
-        _export(con, out_dir, db_path, cfg, results, log, depot=input_dir)
-        return {"participants_mis_a_jour": [r.participant for r in results]}
+        step(1, 1, "Écriture des résultats")
+        export_results(con, out_dir, db_path, cfg, log, depot=input_dir)
+        return {"participants_mis_a_jour": sorted(set(updated)), "en_erreur": failed, "archives_absentes": len(gone)}
     finally:
         con.close()
 
 
-def _export(con, out_dir: Path, db_path: Path, cfg: dict, results, log, depot=None) -> None:
-    """Excel complet de la base + rapports HTML des participants recalculés."""
-    if not _table_exists(con, "jours"):
+def _split(s) -> list[str]:
+    return [x for x in (s or "").split("|") if x]
+
+
+def _split_keys(parts, sources) -> list[tuple[str, str]]:
+    ps, ss = _split(parts), _split(sources)
+    return [(p, ss[i] if i < len(ss) else "telephone") for i, p in enumerate(ps)]
+
+
+def _join_keys(keys) -> tuple[str, str]:
+    return "|".join(p for p, _ in keys), "|".join(s for _, s in keys)
+
+
+def _compute(con, pid: str, src: str, present: dict, gone: dict, cfg: dict, phash: str, now: str, log) -> None:
+    """Recalcule un participant à partir de ses archives présentes et range le résultat."""
+    files = [Path(k) for k, v in present.items() if (pid, src) in v["keys"]]
+    exports = []
+    for f in files:
+        exports.extend(e for e in read_export(f, cfg) if e.participant == pid and e.source == src)
+    merged = merge_exports(exports)
+    if (pid, src) not in merged:
         return
-    days = pd.read_sql("SELECT * FROM jours ORDER BY participant, date", con)
-    if "jour_valide" in days:
-        days["jour_valide"] = days["jour_valide"].astype(bool)
-    part = participant_summary(days.drop(columns=["analyse_le", "version_outil", "parametres"],
-                                         errors="ignore"))
-    hourly = pd.read_sql("SELECT * FROM profil_horaire ORDER BY participant, date, heure", con) \
-        if _table_exists(con, "profil_horaire") else pd.DataFrame()
-    qual = pd.read_sql("SELECT * FROM qualite ORDER BY participant", con) \
-        if _table_exists(con, "qualite") else pd.DataFrame()
-    files = pd.read_sql("SELECT * FROM fichiers ORDER BY vu_le", con)
+    r = analyse_participant(merged[(pid, src)], cfg, log=log)
+    days = pd.DataFrame(r.days)
+    # journées venant d'archives absentes du dossier : gardées, sauf si le nouveau calcul en
+    # contient au moins autant
+    absent = {d for v in gone.values() if (pid, src) in v["keys"] for d in v["dates"]}
+    keep: set[str] = set()
+    if absent and _table_exists(con, "jours"):
+        new = dict(zip(days["date"], days["duree_enregistree_min"])) if not days.empty else {}
+        for date, rec in con.execute("SELECT date, duree_enregistree_min FROM jours WHERE participant=? AND source=?",
+                                     (pid, src)):
+            if date in absent and new.get(date, -1) < (rec or 0):
+                keep.add(date)
+        if keep:
+            log(f"  {pid} : {len(keep)} journée(s) conservée(s), leur archive n'est plus dans le dossier")
+    store_result(con, r, phash, now, len(files), keep)
+
+
+def store_result(con, r, phash: str, now: str, n_files: int, keep: set[str] = frozenset()) -> None:
+    """Range dans la base le résultat d'analyse d'un participant (un appareil)."""
+    pid, src = r.participant, r.source
+    days = pd.DataFrame(r.days)
+    for k, v in zip(_STAMP, (now, __version__, phash)):
+        days[k] = v
+    _store(con, "jours", days, pid, src, keep)
+    hp = pd.concat(r.hourly, ignore_index=True) if r.hourly else pd.DataFrame()
+    _store(con, "profil_horaire", hp, pid, src, keep)
+    mins = []
+    for date, m in r.minutes.items():
+        cols = ["t_ms"] + [c for c in MINUTE_COLUMNS if c in m.columns]
+        mm = m.loc[m["has_data"] | (m["pas"] > 0), cols].copy()
+        mm["t_local"] = mm["t_local"].dt.strftime("%Y-%m-%d %H:%M")
+        mm.insert(0, "date", date)
+        mm.insert(0, "source", src)
+        mm.insert(0, "participant", pid)
+        mins.append(mm.rename(columns={"t_local": "minute"}))
+    _store(con, "minutes", pd.concat(mins, ignore_index=True) if mins else pd.DataFrame(), pid, src, keep)
+    from .explorateur import quality_records
+    q = pd.DataFrame([{**quality_records([r])[0], "nb_archives": n_files, "analyse_le": now}])
+    q["reglages"] = q["reglages"].map(lambda v: json.dumps(v, ensure_ascii=False))
+    _store(con, "qualite", q, pid, src)
+
+
+# --------------------------------------------------------------------------- exclusions
+def set_exclusion(db_path: str | Path, participant: str, source: str, date: str, motif: str | None) -> None:
+    """Exclut une journée (date) ou tout un participant (date vide) ; motif None : réintègre."""
+    con = sqlite3.connect(db_path)
+    try:
+        _prepare(con, lambda *_: None)
+        if motif is None:
+            con.execute("DELETE FROM exclusions WHERE participant=? AND source=? AND date=?", (participant, source, date))
+        else:
+            con.execute("INSERT OR REPLACE INTO exclusions VALUES (?,?,?,?,?)",
+                        (participant, source, date, motif.strip() or "sans motif",
+                         dt.datetime.now().isoformat(timespec="seconds")))
+        con.commit()
+    finally:
+        con.close()
+
+
+def _apply_exclusions(days: pd.DataFrame, excl: pd.DataFrame) -> pd.DataFrame:
+    days = days.copy()
+    m = {(r.participant, r.source, r.date): r.motif for r in excl.itertuples(index=False)}
+    why = [m.get((p, s, d)) or m.get((p, s, "")) or "" for p, s, d in zip(days["participant"], days["source"], days["date"])]
+    days["exclu"] = [bool(w) for w in why]
+    days["motif_exclusion"] = why
+    return days
+
+
+# --------------------------------------------------------------------------- lecture et exports
+def read_tables(con) -> dict[str, pd.DataFrame]:
+    def table(name, order):
+        return pd.read_sql(f'SELECT * FROM "{name}" ORDER BY {order}', con) if _table_exists(con, name) else pd.DataFrame()
+    t = {"jours": table("jours", "participant, source, date"),
+         "profil_horaire": table("profil_horaire", "participant, source, date, heure"),
+         "minutes": table("minutes", "participant, source, t_ms"),
+         "qualite": table("qualite", "participant, source"),
+         "fichiers": table("fichiers", "vu_le"),
+         "exclusions": table("exclusions", "participant, source, date"),
+         "infos": table("infos", "cle")}
+    if not t["jours"].empty:
+        t["jours"]["jour_valide"] = t["jours"]["jour_valide"].astype(bool)
+        t["jours"] = _apply_exclusions(t["jours"], t["exclusions"])
+    return t
+
+
+def study_payload(tables: dict, cfg: dict, participants_file=None, titre: str = "") -> dict:
+    """Données de la page de résultats, à partir des tables de la base."""
+    from .explorateur import build_payload, read_participants
+    qual = []
+    for r in tables["qualite"].to_dict(orient="records"):
+        try:
+            r["reglages"] = json.loads(r.get("reglages") or "{}")
+        except (TypeError, ValueError):
+            r["reglages"] = {}
+        qual.append({k: (None if isinstance(v, float) and math.isnan(v) else v) for k, v in r.items()})
+    files = tables["fichiers"]
+    infos = dict(zip(tables["infos"]["cle"], tables["infos"]["valeur"])) if not tables["infos"].empty else {}
+    return build_payload(tables["jours"], tables["profil_horaire"], cfg, read_participants(participants_file),
+                         minutes=tables["minutes"], quality=qual, titre=titre,
+                         archives={"presentes": int((files["absente"].fillna(0) == 0).sum()) if not files.empty else 0,
+                                   "absentes": int((files["absente"].fillna(0) == 1).sum()) if not files.empty else 0},
+                         parametres_courants=infos.get("parametres", ""))
+
+
+def export_results(con, out_dir: Path, db_path: Path, cfg: dict, log, depot=None, titre: str = "") -> dict | None:
+    """Excel complet, page de résultats et bilans individuels, à côté de la base."""
+    from .etude import study_title
+    from .explorateur import find_participants_file, write_page
+    t = read_tables(con)
+    days = t["jours"]
+    if days.empty:
+        log("La base ne contient encore aucune journée.")
+        return None
     if cfg["sorties"]["excel"]:
         from .dictionnaire import dictionary_frame
-        xlsx = db_path.with_suffix(".xlsx")
+        xlsx = Path(db_path).with_suffix(".xlsx")
+        part = participant_summary(days[~days["exclu"]].drop(columns=_STAMP + ["exclu"], errors="ignore"))
         try:
-            with pd.ExcelWriter(xlsx) as xw:
-                days.to_excel(xw, sheet_name="jours", index=False)
-                part.to_excel(xw, sheet_name="participants", index=False)
-                hourly.to_excel(xw, sheet_name="profil_horaire", index=False)
-                qual.to_excel(xw, sheet_name="qualite", index=False)
-                files.to_excel(xw, sheet_name="archives_recues", index=False)
-                dictionary_frame(cfg).to_excel(xw, sheet_name="dictionnaire", index=False)
-            log(f"Excel de la base : {xlsx}")
+            with pd.ExcelWriter(xlsx, engine="openpyxl") as xw:
+                for name, df in (("jours", days), ("participants", part), ("profil_horaire", t["profil_horaire"]),
+                                 ("qualite", t["qualite"]), ("exclusions", t["exclusions"]),
+                                 ("archives_recues", t["fichiers"]), ("dictionnaire", dictionary_frame(cfg))):
+                    df.to_excel(xw, sheet_name=name, index=False)
+                    _format_sheet(xw.sheets[name])
+            log(f"Tableau Excel : {xlsx.name}")
         except PermissionError:
             log(f"Excel non mis à jour : {xlsx.name} est ouvert dans un autre logiciel.")
+    payload = None
     try:
-        from .explorateur import find_participants_file, read_participants, write_explorer
-        info = read_participants(cfg["sorties"].get("fichier_participants") or find_participants_file(out_dir, depot))
-        mins = pd.read_sql("SELECT * FROM minutes", con) if _table_exists(con, "minutes") else None
-        write_explorer(days, hourly, out_dir / "explorateur.html", cfg, info, minutes=mins)
-        log(f"Explorateur des données : {out_dir / 'explorateur.html'}"
-            + (" (avec le fichier des participants)" if info is not None else ""))
-    except Exception as e:  # noqa: BLE001 — l'explorateur ne doit jamais bloquer la mise à jour
-        log(f"Explorateur non créé : {e}")
-    if cfg["sorties"]["rapport_html"]:
-        from .rapport import write_index, write_participant_report
-        rdir = out_dir / "rapports"
-        for r in results:
-            write_participant_report(r, rdir, cfg)
-        counts = days.groupby("participant").agg(
-            jours=("date", "size"), valides=("jour_valide", "sum")).reset_index()
-        write_index(rdir, counts.itertuples(index=False))
-    log(f"Base à jour : {db_path} ({days['participant'].nunique()} participant(s), "
-        f"{len(days)} jour(s))")
+        pfile = cfg["sorties"].get("fichier_participants") or find_participants_file(out_dir, depot)
+        payload = study_payload(t, cfg, pfile, titre or study_title(db_path))
+        write_page(payload, Path(out_dir) / "explorateur.html")
+        log("Page de résultats : explorateur.html")
+        if cfg["sorties"]["rapport_html"]:
+            from .rapport import write_reports
+            n = write_reports(payload, Path(out_dir) / "rapports")
+            log(f"Bilans individuels : {n}")
+    except Exception as e:  # noqa: BLE001 — l'affichage ne doit jamais bloquer la mise à jour
+        log(f"Page de résultats non créée : {e}")
+    log(f"Base à jour : {days['participant'].nunique()} participant(s), {len(days)} jour(s)")
+    return payload
+
+
+def _format_sheet(ws) -> None:
+    """En-tête en gras et figé, filtre automatique, colonnes à la bonne largeur."""
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    ws.freeze_panes = "A2"
+    if ws.max_row > 1:
+        ws.auto_filter.ref = ws.dimensions
+    for i, c in enumerate(ws[1], 1):
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="123C46")
+        body = max((len(str(ws.cell(r, i).value or "")) for r in range(2, min(ws.max_row, 40) + 1)), default=0)
+        ws.column_dimensions[get_column_letter(i)].width = min(60, max(9, len(str(c.value or "")) + 2, body + 2))

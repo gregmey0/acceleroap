@@ -1,549 +1,76 @@
-"""Fenêtre pour lancer l'analyse sans ligne de commande (Windows, Mac, Linux).
+"""Point d'entrée du logiciel de bureau (AcceleroAP.exe, ou python -m acceleroap interface).
 
-    python -m acceleroap interface
-
-Version Windows autonome : AcceleroAP-Analyse.exe (construite par GitHub Actions avec
-PyInstaller à partir de AcceleroAP_Analyse.py).
-
-Les traitements eux-mêmes sont ceux de la ligne de commande : `update_database`
-(base d'étude), `run_analysis` (analyse ponctuelle) et `sync_folder` (Nextcloud).
-Le mot de passe Nextcloud est demandé à chaque lancement et n'est jamais enregistré.
+    --test-auto JOURNAL : crée et analyse l'étude de démonstration, sans fenêtre (code 0 si réussi)
+    --test-gui JOURNAL  : ouvre la vraie fenêtre, attend que la page réponde, puis s'arrête
 """
 from __future__ import annotations
 
-import json
-import os
-import queue
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from pathlib import Path
 
-from . import __version__
 
-TITRE = f"AccéléroAP – Analyse (version {__version__})"
-
-
-# --------------------------------------------------------------------------
-# Réglages mémorisés (jamais de mot de passe)
-# --------------------------------------------------------------------------
-
-def _settings_path() -> Path:
-    base = os.environ.get("APPDATA") or str(Path.home() / ".config")
-    return Path(base) / "AcceleroAP" / "interface.json"
-
-
-def _documents() -> Path:
-    d = Path.home() / "Documents"
-    return (d if d.exists() else Path.home()) / "AcceleroAP"
-
-
-def default_settings() -> dict:
-    doc = _documents()
-    return {
-        "source": "dossier",
-        "dossier": "",
-        "webdav": "",
-        "utilisateur": "",
-        "sortie": "base",
-        "base": str(doc / "etude" / "acceleroap_etude.sqlite"),
-        "resultats": str(doc / "resultats"),
-        "config": "",
-        "participants": "",
-        "axivity_emplacement": "hanche",
-    }
-
-
-def load_settings() -> dict:
-    s = default_settings()
-    try:
-        s.update(json.loads(_settings_path().read_text(encoding="utf-8")))
-    except (OSError, ValueError):
-        pass
-    return s
-
-
-def save_settings(s: dict) -> None:
-    keep = {k: s.get(k, "") for k in default_settings()}
-    try:
-        p = _settings_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(keep, indent=1, ensure_ascii=False), encoding="utf-8")
-    except OSError:
-        pass
-
-
-def open_path(p: str | Path) -> None:
-    """Ouvre un fichier ou un dossier avec le logiciel par défaut du système."""
-    p = str(p)
-    if sys.platform.startswith("win"):
-        os.startfile(p)  # type: ignore[attr-defined]
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", p])
-    else:
-        subprocess.Popen(["xdg-open", p])
-
-
-# --------------------------------------------------------------------------
-# Traitements (sans interface graphique : testables et utilisés par la fenêtre)
-# --------------------------------------------------------------------------
-
-def run_job(s: dict, password: str | None = None, full: bool = False, log=print) -> dict:
-    """Exécute l'analyse décrite par les réglages `s`. Renvoie les chemins produits."""
-    from .config import load_config
-
-    cfg = load_config(s.get("config") or None)
-    if s.get("participants"):
-        cfg["sorties"]["fichier_participants"] = s["participants"]
-    if s.get("axivity_emplacement") in ("hanche", "poignet"):
-        cfg["axivity"]["emplacement"] = s["axivity_emplacement"]
-    if s["sortie"] == "base":
-        if not s.get("base"):
-            raise ValueError("Choisissez le fichier de la base de l'étude.")
-        db = Path(s["base"])
-        if db.suffix.lower() != ".sqlite":
-            db = db.with_suffix(".sqlite")
-        out_dir = db.parent
-    else:
-        if not s.get("resultats"):
-            raise ValueError("Choisissez le dossier des résultats.")
-        db = None
-        out_dir = Path(s["resultats"])
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    if s["source"] == "nextcloud":
-        from .nextcloud import sync_folder
-        if not s.get("webdav") or not s.get("utilisateur"):
-            raise ValueError("Indiquez l'adresse WebDAV du dossier de dépôt et votre identifiant Nextcloud.")
-        depot = out_dir / "archives_recues"
-        log("Récupération des archives sur Nextcloud…")
-        sync_folder(s["webdav"], s["utilisateur"], password or "", depot, log=log)
-    else:
-        if not s.get("dossier"):
-            raise ValueError("Choisissez le dossier qui contient les archives .zip (ou les fichiers .cwa).")
-        depot = Path(s["dossier"])
-        if not depot.exists():
-            raise ValueError(f"Dossier introuvable : {depot}")
-
-    if db is not None:
-        from .base import update_database
-        update_database(depot, db, cfg, full=full, log=log)
-        excel = db.with_suffix(".xlsx")
-    else:
-        from .analyse import run_analysis
-        run_analysis(depot, out_dir, cfg, log=log)
-        excel = out_dir / "synthese.xlsx"
-    return {"explorateur": out_dir / "explorateur.html", "rapports": out_dir / "rapports" / "index.html",
-            "excel": excel, "dossier": out_dir}
-
-
-def run_demo(log=print) -> dict:
-    """Données simulées (2 participants × 3 jours) analysées dans le dossier temporaire."""
-    from .simulation import simulate
-
-    root = Path(tempfile.gettempdir()) / "AcceleroAP_essai"
-    shutil.rmtree(root, ignore_errors=True)
-    log("Création de données simulées (2 participants, 3 jours)…")
-    simulate(root / "donnees", 2, 3, 1, par_jour=True)
-    s = default_settings()
-    s.update(source="dossier", dossier=str(root / "donnees"), sortie="base",
-             base=str(root / "etude" / "essai.sqlite"), config="")
-    return run_job(s, log=log)
-
-
-# --------------------------------------------------------------------------
-# Fenêtre
-# --------------------------------------------------------------------------
-
-class _QueueWriter:
-    """Remplace sys.stdout/sys.stderr (absents dans un .exe sans console)."""
-
-    def __init__(self, q: queue.Queue):
-        self.q = q
+class _Silent:
+    """Remplace sys.stdout / sys.stderr, absents dans un .exe sans console."""
 
     def write(self, text):
-        if text and text.strip():
-            self.q.put(text.rstrip())
         return len(text or "")
 
     def flush(self):
         pass
 
 
-class App:
-    def __init__(self, root):
-        import tkinter as tk
-        from tkinter import ttk
-
-        self.tk, self.ttk = tk, ttk
-        self.root = root
-        self.q: queue.Queue = queue.Queue()
-        self.outputs: dict = {}
-        self.busy = False
-        s = load_settings()
-
-        root.title(TITRE)
-        root.minsize(740, 660)
-        try:
-            ttk.Style().theme_use("vista" if sys.platform.startswith("win") else "clam")
-        except tk.TclError:
-            pass
-
-        self.v = {k: tk.StringVar(value=str(s.get(k, ""))) for k in default_settings()}
-        self.v_tout = tk.BooleanVar(value=False)
-        pad = {"padx": 8, "pady": 3}
-
-        main = ttk.Frame(root, padding=10)
-        main.pack(fill="both", expand=True)
-        main.columnconfigure(0, weight=1)
-
-        # 1. Données
-        f1 = ttk.LabelFrame(main, text=" 1. Données à analyser ", padding=8)
-        f1.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        f1.columnconfigure(1, weight=1)
-        ttk.Radiobutton(f1, text="Un dossier de mon ordinateur contenant les archives .zip envoyées par les téléphones "
-                                 "(et/ou des fichiers Axivity .cwa)",
-                        variable=self.v["source"], value="dossier",
-                        command=self._refresh).grid(row=0, column=0, columnspan=3, sticky="w")
-        self.e_dossier = ttk.Entry(f1, textvariable=self.v["dossier"])
-        self.e_dossier.grid(row=1, column=0, columnspan=2, sticky="ew", **pad)
-        self.b_dossier = ttk.Button(f1, text="Parcourir…", command=self._pick_folder)
-        self.b_dossier.grid(row=1, column=2, **pad)
-        ttk.Radiobutton(f1, text="Directement depuis le dossier de dépôt Nextcloud (cloud.univ-avignon.fr)",
-                        variable=self.v["source"], value="nextcloud",
-                        command=self._refresh).grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        ttk.Label(f1, text="Adresse WebDAV :").grid(row=3, column=0, sticky="w", padx=(24, 4))
-        self.e_webdav = ttk.Entry(f1, textvariable=self.v["webdav"])
-        self.e_webdav.grid(row=3, column=1, columnspan=2, sticky="ew", **pad)
-        ttk.Label(f1, text="Identifiant :").grid(row=4, column=0, sticky="w", padx=(24, 4))
-        self.e_user = ttk.Entry(f1, textvariable=self.v["utilisateur"], width=30)
-        self.e_user.grid(row=4, column=1, sticky="w", **pad)
-        ttk.Label(f1, foreground="#555", wraplength=640,
-                  text="Adresse WebDAV : dans Nextcloud, Fichiers > Paramètres des fichiers > WebDAV, "
-                       "suivie de /AcceleroAP_depot. Le mot de passe d'application est demandé à "
-                       "chaque lancement et n'est jamais enregistré.").grid(
-            row=5, column=0, columnspan=3, sticky="w", padx=(24, 4))
-        fax = ttk.Frame(f1)
-        fax.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        ttk.Label(fax, text="Capteurs Axivity (.cwa), s'il y en a, portés à la :").pack(side="left")
-        for val, lab in (("hanche", "hanche"), ("poignet", "poignet")):
-            ttk.Radiobutton(fax, text=lab, value=val,
-                            variable=self.v["axivity_emplacement"]).pack(side="left", padx=(8, 0))
-        ttk.Label(fax, foreground="#555", text="  (choisit les seuils d'intensité ; sans effet sur les téléphones)").pack(side="left")
-
-        # 2. Résultats
-        f2 = ttk.LabelFrame(main, text=" 2. Résultats ", padding=8)
-        f2.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        f2.columnconfigure(0, weight=1)
-        ttk.Radiobutton(f2, text="Mettre à jour la base de l'étude (recommandé : nouvelles journées ajoutées, pas de doublons)",
-                        variable=self.v["sortie"], value="base",
-                        command=self._refresh).grid(row=0, column=0, columnspan=2, sticky="w")
-        self.e_base = ttk.Entry(f2, textvariable=self.v["base"])
-        self.e_base.grid(row=1, column=0, sticky="ew", **pad)
-        self.b_base = ttk.Button(f2, text="Choisir…", command=self._pick_base)
-        self.b_base.grid(row=1, column=1, **pad)
-        self.c_tout = ttk.Checkbutton(f2, text="Tout recalculer", variable=self.v_tout)
-        self.c_tout.grid(row=2, column=0, sticky="w", padx=(24, 4))
-        ttk.Radiobutton(f2, text="Analyse ponctuelle dans un dossier de résultats",
-                        variable=self.v["sortie"], value="ponctuel",
-                        command=self._refresh).grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        self.e_res = ttk.Entry(f2, textvariable=self.v["resultats"])
-        self.e_res.grid(row=4, column=0, sticky="ew", **pad)
-        self.b_res = ttk.Button(f2, text="Parcourir…", command=self._pick_results)
-        self.b_res.grid(row=4, column=1, **pad)
-        ttk.Label(f2, text="Fiche des participants (code, groupe, sexe, âge, IMC… pour filtrer et comparer "
-                           "dans l'explorateur) — vide : participants.csv à côté des résultats").grid(
-            row=5, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        ttk.Entry(f2, textvariable=self.v["participants"]).grid(row=6, column=0, sticky="ew", **pad)
-        ttk.Button(f2, text="Choisir…", command=self._pick_participants).grid(row=6, column=1, **pad)
-        ttk.Button(f2, text="Ouvrir la fiche…", command=self._open_register).grid(row=6, column=2, **pad)
-
-        # 3. Paramètres
-        f3 = ttk.LabelFrame(main, text=" 3. Paramètres d'analyse (facultatif : sinon réglages par défaut) ", padding=8)
-        f3.grid(row=2, column=0, sticky="ew", pady=(0, 8))
-        f3.columnconfigure(0, weight=1)
-        ttk.Entry(f3, textvariable=self.v["config"]).grid(row=0, column=0, sticky="ew", **pad)
-        ttk.Button(f3, text="Choisir…", command=self._pick_config).grid(row=0, column=1, **pad)
-        ttk.Button(f3, text="Créer un fichier de paramètres…",
-                   command=self._new_config).grid(row=0, column=2, **pad)
-
-        # Boutons
-        fb = ttk.Frame(main)
-        fb.grid(row=3, column=0, sticky="ew", pady=(2, 4))
-        self.b_run = ttk.Button(fb, text="Lancer l'analyse", command=self._run)
-        self.b_run.pack(side="left")
-        self.b_demo = ttk.Button(fb, text="Essai avec des données simulées", command=self._demo)
-        self.b_demo.pack(side="left", padx=8)
-        self.pb = ttk.Progressbar(fb, mode="indeterminate", length=180)
-        self.pb.pack(side="right")
-
-        # Journal
-        fl = ttk.Frame(main)
-        fl.grid(row=4, column=0, sticky="nsew")
-        main.rowconfigure(4, weight=1)
-        self.log_txt = tk.Text(fl, height=10, wrap="word", state="disabled",
-                               font=("Consolas" if sys.platform.startswith("win") else "TkFixedFont", 9))
-        sb = ttk.Scrollbar(fl, command=self.log_txt.yview)
-        self.log_txt.configure(yscrollcommand=sb.set)
-        self.log_txt.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
-
-        # Résultats
-        fr = ttk.Frame(main)
-        fr.grid(row=5, column=0, sticky="ew", pady=(6, 0))
-        self.b_exp = ttk.Button(fr, text="Explorer les données",
-                                command=lambda: self._open("explorateur"), state="disabled")
-        self.b_exp.pack(side="left")
-        self.b_rap = ttk.Button(fr, text="Rapports par participant",
-                                command=lambda: self._open("rapports"), state="disabled")
-        self.b_rap.pack(side="left", padx=8)
-        self.b_xls = ttk.Button(fr, text="Ouvrir le tableau Excel",
-                                command=lambda: self._open("excel"), state="disabled")
-        self.b_xls.pack(side="left")
-        self.b_dir = ttk.Button(fr, text="Ouvrir le dossier des résultats",
-                                command=lambda: self._open("dossier"), state="disabled")
-        self.b_dir.pack(side="left", padx=8)
-
-        self._refresh()
-        self._log("Choisissez les données et l'emplacement des résultats, puis « Lancer l'analyse ». "
-                  "« Essai avec des données simulées » montre le résultat sans données réelles.")
-        root.after(100, self._poll)
-
-    # -- utilitaires -------------------------------------------------------
-    def _settings(self) -> dict:
-        return {k: var.get().strip() for k, var in self.v.items()}
-
-    def _refresh(self):
-        nc = self.v["source"].get() == "nextcloud"
-        base = self.v["sortie"].get() == "base"
-        for w in (self.e_dossier, self.b_dossier):
-            w.configure(state="disabled" if nc else "normal")
-        for w in (self.e_webdav, self.e_user):
-            w.configure(state="normal" if nc else "disabled")
-        for w in (self.e_base, self.b_base, self.c_tout):
-            w.configure(state="normal" if base else "disabled")
-        for w in (self.e_res, self.b_res):
-            w.configure(state="disabled" if base else "normal")
-
-    def _log(self, msg: str):
-        self.log_txt.configure(state="normal")
-        self.log_txt.insert("end", msg + "\n")
-        self.log_txt.see("end")
-        self.log_txt.configure(state="disabled")
-
-    def _poll(self):
-        try:
-            while True:
-                item = self.q.get_nowait()
-                if isinstance(item, tuple) and item and item[0] == "__fin__":
-                    self._finished(item[1], item[2])
-                else:
-                    self._log(str(item))
-        except queue.Empty:
-            pass
-        self.root.after(100, self._poll)
-
-    def _pick_folder(self):
-        from tkinter import filedialog
-        d = filedialog.askdirectory(title="Dossier contenant les archives .zip ou les fichiers .cwa",
-                                    initialdir=self.v["dossier"].get() or str(Path.home()))
-        if d:
-            self.v["dossier"].set(d)
-
-    def _pick_base(self):
-        from tkinter import filedialog
-        cur = Path(self.v["base"].get() or default_settings()["base"])
-        f = filedialog.asksaveasfilename(
-            title="Fichier de la base de l'étude (créé s'il n'existe pas)",
-            initialdir=str(cur.parent if cur.parent.exists() else Path.home()),
-            initialfile=cur.name, defaultextension=".sqlite", confirmoverwrite=False,
-            filetypes=[("Base AccéléroAP", "*.sqlite")])
-        if f:
-            self.v["base"].set(f)
-
-    def _pick_results(self):
-        from tkinter import filedialog
-        d = filedialog.askdirectory(title="Dossier des résultats",
-                                    initialdir=self.v["resultats"].get() or str(Path.home()))
-        if d:
-            self.v["resultats"].set(d)
-
-    def _pick_participants(self):
-        from tkinter import filedialog
-        f = filedialog.askopenfilename(
-            title="Fichier des participants (1re colonne : identifiant ; puis groupe, sexe…)",
-            filetypes=[("Tableau", "*.csv *.xlsx *.xls"), ("Tous les fichiers", "*.*")])
-        if f:
-            self.v["participants"].set(f)
-
-    def _register_paths(self) -> tuple[Path, Path]:
-        s = self._settings()
-        folder = Path(s["base"]).parent if s["sortie"] == "base" else Path(s["resultats"] or ".")
-        path = Path(s["participants"]) if s["participants"] else folder / "participants.csv"
-        return path, folder
-
-    def _open_register(self):
-        from .fiche import open_register_window
-        path, folder = self._register_paths()
-        save_settings(self._settings())
-        try:
-            open_register_window(self.root, path, folder)
-        except Exception as e:  # noqa: BLE001
-            from tkinter import messagebox
-            messagebox.showerror(TITRE, f"Impossible d'ouvrir la fiche : {e}")
-
-    def _pick_config(self):
-        from tkinter import filedialog
-        f = filedialog.askopenfilename(title="Fichier de paramètres",
-                                       filetypes=[("Paramètres AccéléroAP", "*.toml")])
-        if f:
-            self.v["config"].set(f)
-
-    def _new_config(self):
-        from tkinter import filedialog, messagebox
-        from .config import write_default
-        f = filedialog.asksaveasfilename(title="Créer un fichier de paramètres",
-                                         initialfile="parametres_etude.toml", defaultextension=".toml",
-                                         filetypes=[("Paramètres AccéléroAP", "*.toml")])
-        if not f:
-            return
-        write_default(f)
-        self.v["config"].set(f)
-        messagebox.showinfo(TITRE, "Fichier créé. Il va s'ouvrir : chaque réglage y est commenté en "
-                                   "français. Enregistrez-le après modification, puis relancez l'analyse.")
-        try:
-            if sys.platform.startswith("win"):
-                subprocess.Popen(["notepad.exe", f])
-            else:
-                open_path(f)
-        except OSError:
-            pass
-
-    def _open(self, key: str):
-        p = self.outputs.get(key)
-        if p and Path(p).exists():
-            open_path(p)
-
-    # -- lancement ---------------------------------------------------------
-    def _set_busy(self, busy: bool):
-        self.busy = busy
-        st = "disabled" if busy else "normal"
-        self.b_run.configure(state=st)
-        self.b_demo.configure(state=st)
-        if busy:
-            for b in (self.b_exp, self.b_rap, self.b_xls, self.b_dir):
-                b.configure(state="disabled")
-            self.pb.start(12)
-        else:
-            self.pb.stop()
-
-    def _start(self, target, *args):
-        self._set_busy(True)
-
-        def work():
-            try:
-                out = target(*args, log=self.q.put)
-                self.q.put(("__fin__", out, None))
-            except BaseException as e:  # noqa: BLE001 (SystemExit compris)
-                msg = str(e) if isinstance(e, (ValueError, SystemExit)) else \
-                    f"{type(e).__name__} : {e}\n{traceback.format_exc()}"
-                self.q.put(("__fin__", None, msg))
-
-        threading.Thread(target=work, daemon=True).start()
-
-    def _run(self):
-        from tkinter import messagebox, simpledialog
-        s = self._settings()
-        save_settings(s)
-        pw = None
-        if s["source"] == "nextcloud":
-            pw = os.environ.get("ACCELEROAP_MDP") or simpledialog.askstring(
-                TITRE, f"Mot de passe d'application Nextcloud pour {s['utilisateur'] or '?'} :",
-                show="•", parent=self.root)
-            if not pw:
-                return
-        if s["sortie"] == "base" and s["source"] == "dossier" and s["dossier"] and s["base"]:
-            try:
-                if Path(s["base"]).resolve().is_relative_to(Path(s["dossier"]).resolve()):
-                    if not messagebox.askyesno(TITRE, "La base sera rangée dans le dossier des archives. "
-                                                      "Si ce dossier est partagé (dépôt Nextcloud), "
-                                                      "d'autres personnes pourraient la voir. Continuer ?"):
-                        return
-            except (OSError, ValueError):
-                pass
-        self._log("\n— Analyse lancée —")
-        self._start(run_job, s, pw, self.v_tout.get())
-
-    def _demo(self):
-        self._log("\n— Essai avec des données simulées —")
-        self._start(run_demo)
-
-    def _finished(self, out, err):
-        from tkinter import messagebox
-        self._set_busy(False)
-        if err:
-            self._log("Problème : " + err)
-            messagebox.showerror(TITRE, err.splitlines()[0] if err else "Erreur")
-            return
-        self.outputs = out or {}
-        for key, b in (("explorateur", self.b_exp), ("rapports", self.b_rap), ("excel", self.b_xls),
-                       ("dossier", self.b_dir)):
-            b.configure(state="normal" if Path(self.outputs.get(key, "")).exists() else "disabled")
-        self._log("Terminé. Résultats dans : " + str(self.outputs.get("dossier", "")))
-        first = next((k for k in ("explorateur", "rapports") if Path(self.outputs.get(k, "")).exists()), None)
-        if first:
-            self._log("L'explorateur des données s'ouvre dans votre navigateur (graphiques, moyennes, "
-                      "statistiques) ; les rapports par participant sont accessibles depuis sa page."
-                      if first == "explorateur" else "Les rapports s'ouvrent dans votre navigateur.")
-            try:
-                open_path(self.outputs[first])
-            except OSError:
-                pass
+def _check_demo(log) -> bool:
+    from .demo import build
+    root = Path(tempfile.mkdtemp(prefix="acceleroap_test_"))
+    db = build(root, log=log)
+    ok = all(p.exists() for p in (db.with_suffix(".xlsx"), root / "explorateur.html", root / "rapports" / "index.html"))
+    log("TEST RÉUSSI" if ok else "TEST ÉCHOUÉ : fichiers manquants")
+    return ok
 
 
-def _start_window(close_after_ms: int | None = None) -> int:
-    import tkinter as tk
-    root = tk.Tk()
-    app = App(root)
-    if close_after_ms:
-        root.after(close_after_ms, root.destroy)
-    w = _QueueWriter(app.q)
-    if sys.stdout is None or getattr(sys, "frozen", False):
-        sys.stdout = w  # type: ignore[assignment]
-    if sys.stderr is None or getattr(sys, "frozen", False):
-        sys.stderr = w  # type: ignore[assignment]
-    root.mainloop()
-    return 0
+def _check_window(log) -> bool:
+    """La fenêtre s'ouvre, la page se charge et se connecte au serveur."""
+    from .serveur import run_app
+    seen = {"ok": False}
+
+    def ready(url, st):
+        def watch():
+            end = time.monotonic() + 80
+            while time.monotonic() < end:
+                if st.clients:
+                    seen["ok"] = True
+                    time.sleep(1.5)
+                    break
+                time.sleep(0.2)
+            st.clients, st.last_client = 0, time.monotonic() - 60
+            st.force_stop = True
+        threading.Thread(target=watch, daemon=True).start()
+    run_app(on_ready=ready)
+    log("FENÊTRE OK" if seen["ok"] else "TEST ÉCHOUÉ : la page ne s'est pas connectée")
+    return seen["ok"]
 
 
 def main(argv=None) -> int:
-    """Point d'entrée de la fenêtre et des contrôles automatiques de l'exécutable :
-    --test-auto JOURNAL : analyse des données simulées sans fenêtre (code 0 si réussi)
-    --test-gui JOURNAL  : ouvre la fenêtre puis la ferme au bout de 3 s
-    """
     argv = list(sys.argv[1:] if argv is None else argv)
+    if sys.stdout is None:
+        sys.stdout = _Silent()  # type: ignore[assignment]
+    if sys.stderr is None:
+        sys.stderr = _Silent()  # type: ignore[assignment]
     if argv and argv[0] in ("--test-auto", "--test-gui"):
-        log_path = Path(argv[1]) if len(argv) > 1 else Path(tempfile.gettempdir()) / "acceleroap_test.log"
+        path = Path(argv[1]) if len(argv) > 1 else Path(tempfile.gettempdir()) / "acceleroap_test.log"
         lines: list[str] = []
 
-        def log(m):
+        def log(m=""):
             lines.append(str(m))
-            log_path.write_text("\n".join(lines), encoding="utf-8")
-
-        sys.stdout = sys.stderr = _QueueWriter(queue.Queue())  # type: ignore[assignment]
+            path.write_text("\n".join(lines), encoding="utf-8")
         try:
-            if argv[0] == "--test-auto":
-                out = run_demo(log=log)
-                ok = all(Path(out[k]).exists() for k in ("explorateur", "rapports", "excel"))
-                log("TEST RÉUSSI" if ok else f"TEST ÉCHOUÉ : fichiers manquants {out}")
-                return 0 if ok else 1
-            _start_window(close_after_ms=3000)
-            log("FENÊTRE OK")
-            return 0
+            return 0 if (_check_demo if argv[0] == "--test-auto" else _check_window)(log) else 1
         except BaseException:  # noqa: BLE001
             log("TEST ÉCHOUÉ\n" + traceback.format_exc())
             return 1
-    return _start_window()
+    from .serveur import run_app
+    return run_app()

@@ -58,10 +58,10 @@ def simulate_day(rng: np.random.Generator, start_local: dt.datetime, fs_nom: flo
             ex, ey, ez = (np.tile(v, (n, 1)) for v in (ex, ey, ez))
             noise = 1.5
         else:
-            if act in ("marche", "marche_rapide", "course"):
+            if act in ("marche", "marche_rapide", "course", "pietinement"):
                 f = cad / 60.0
-                amp = {"marche": 0.30, "marche_rapide": 0.42, "course": 1.0}[act]
-                swing = {"marche": 25, "marche_rapide": 30, "course": 40}[act]
+                amp = {"marche": 0.30, "marche_rapide": 0.42, "course": 1.0, "pietinement": 0.175}[act]
+                swing = {"marche": 25, "marche_rapide": 30, "course": 40, "pietinement": 8}[act]
                 ph = rng.uniform(0, 2 * np.pi)
                 jitter = np.cumsum(rng.normal(0, 0.002, n))  # légère variabilité du rythme
                 phase = 2 * np.pi * f * ts + ph + jitter

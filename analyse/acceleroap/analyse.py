@@ -26,6 +26,7 @@ from .traitement import Calibration, fit_calibration, resample, still_windows
 class ParticipantResult:
     participant: str
     meta: dict
+    source: str = "telephone"          # « telephone » ou « axivity »
     days: list[dict] = field(default_factory=list)
     minutes: dict[str, pd.DataFrame] = field(default_factory=dict)
     hourly: list[pd.DataFrame] = field(default_factory=list)
@@ -92,7 +93,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
     pid = exp.participant
     tz = ZoneInfo(meta.get("fuseau") or "Europe/Paris")
     fs = cfg["signal"]["frequence_hz"]
-    res = ParticipantResult(pid, meta)
+    res = ParticipantResult(pid, meta, source=exp.source, messages=list(exp.messages))
     use_post = _use_posture(meta, cfg)
 
     # ---- passe 1 : rééchantillonnage de chaque jour + fenêtres immobiles
@@ -160,6 +161,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         dt_date = dt.date.fromisoformat(date)
         row = {
             "participant": pid,
+            "source": exp.source,
             "date": date,
             "appareil": device_label(meta),
             "jour_semaine": ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
@@ -178,6 +180,7 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         res.minutes[date] = m
         hp = hourly_profile(m, cfg)
         hp.insert(0, "date", date)
+        hp.insert(0, "source", exp.source)
         hp.insert(0, "participant", pid)
         res.hourly.append(hp)
         log(f"  {pid} {date} : {row['duree_port_min']} min portées, {row['pas_total']} pas, "
@@ -192,14 +195,15 @@ MINUTE_COLUMNS = ["t_local", "has_data", "non_port", "telephone_pose", "periode"
 
 
 def participant_summary(days: pd.DataFrame) -> pd.DataFrame:
-    """Moyenne des jours valides par participant (variables numériques)."""
+    """Moyenne des jours valides par participant et par source (variables numériques)."""
     if days.empty:
         return days
     valid = days[days["jour_valide"]]
     num = valid.select_dtypes(include="number").columns
-    g = valid.groupby("participant")[list(num)].mean().round(2)
-    g.insert(0, "nb_jours_valides", valid.groupby("participant").size())
-    allp = days.groupby("participant").size().rename("nb_jours_enregistres")
+    keys = ["participant", "source"] if "source" in days else ["participant"]
+    g = valid.groupby(keys)[list(num)].mean().round(2)
+    g.insert(0, "nb_jours_valides", valid.groupby(keys).size())
+    allp = days.groupby(keys).size().rename("nb_jours_enregistres")
     g = allp.to_frame().join(g, how="left")
     return g.reset_index()
 
@@ -214,15 +218,15 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
     for p in paths:
         exports.extend(read_export(p, cfg))
     merged = merge_exports(exports)
-    log(f"{len(paths)} export(s), {len(merged)} participant(s)")
+    log(f"{len(paths)} export(s), {len({k[0] for k in merged})} participant(s)")
     if cfg["comptes"]["actif"] and not AGCOUNTS_OK:
         log("  (counts ActiGraph non calculés : paquet « agcounts » non installé)")
 
     all_days, all_hourly, results = [], [], []
-    for pid, exp in sorted(merged.items()):
+    for (pid, source), exp in sorted(merged.items(), key=lambda kv: kv[0]):
         r = analyse_participant(exp, cfg, log)
         results.append(r)
-        pdir = out / "participants" / _safe(pid)
+        pdir = out / "participants" / (_safe(pid) + ("_axivity" if source == "axivity" and (pid, "telephone") in merged else ""))
         pdir.mkdir(parents=True, exist_ok=True)
         for date, m in r.minutes.items():
             cols = [c for c in MINUTE_COLUMNS if c in m.columns]
@@ -259,21 +263,22 @@ def run_analysis(input_path: str | Path, out_dir: str | Path, cfg: dict, log=pri
 
     if cfg["sorties"]["excel"]:
         from .dictionnaire import dictionary_frame
-        with pd.ExcelWriter(out / "synthese.xlsx") as xw:
+        with pd.ExcelWriter(out / "synthese.xlsx", engine="openpyxl") as xw:
             days_df.to_excel(xw, sheet_name="jours", index=False)
             part_df.to_excel(xw, sheet_name="participants", index=False)
             hourly_df.to_excel(xw, sheet_name="profil_horaire", index=False)
             dictionary_frame(cfg).to_excel(xw, sheet_name="dictionnaire", index=False)
-    if cfg["sorties"]["rapport_html"]:
-        from .rapport import write_reports
-        write_reports(results, out, cfg)
     try:
-        from .explorateur import find_participants_file, read_participants, write_explorer
+        from .explorateur import (build_payload, find_participants_file, minutes_from_results, quality_records,
+                                  read_participants, write_page)
         info = read_participants(cfg["sorties"].get("fichier_participants") or find_participants_file(out, input_path))
-        from .explorateur import minutes_from_results
-        write_explorer(days_df, hourly_df, out / "explorateur.html", cfg, info,
-                       minutes=minutes_from_results(results))
+        payload = build_payload(days_df, hourly_df, cfg, info, minutes=minutes_from_results(results),
+                                quality=quality_records(results))
+        write_page(payload, out / "explorateur.html")
         log(f"Explorateur des données : {out / 'explorateur.html'}")
+        if cfg["sorties"]["rapport_html"]:
+            from .rapport import write_reports
+            write_reports(payload, out / "rapports")
     except Exception as e:  # noqa: BLE001
         log(f"Explorateur non créé : {e}")
     log(f"Résultats écrits dans {out}")

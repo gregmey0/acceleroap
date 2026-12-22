@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "acceleroap"
-version = "1.0.0"
+version = "2.0.0"
 description = "Analyse des données d'accélérométrie enregistrées par l'appli AccéléroAP"
 readme = "../README.md"
 requires-python = ">=3.10"
@@ -12,8 +12,9 @@ dependencies = [
     "numpy>=1.23",
     "pandas>=1.5",
     "scipy>=1.9",
-    "matplotlib>=3.6",
     "openpyxl>=3.0",
+    "segno>=1.6",
+    "tzdata>=2024.1; sys_platform == 'win32'",
     "tomli>=2.0; python_version < '3.11'",
 ]
 
@@ -29,4 +30,4 @@ acceleroap = "acceleroap.__main__:main"
 packages = ["acceleroap"]
 
 [tool.setuptools.package-data]
-acceleroap = ["config_defaut.toml"]
+acceleroap = ["config_defaut.toml", "static/*"]
