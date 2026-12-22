@@ -23,3 +23,7 @@ actipoche/android/.idea/
 actipoche/analyse/build/
 actipoche/analyse/dist/
 actipoche/analyse/node_modules/
+
+# Clés de signature privées : jamais dans le dépôt
+*.p12
+*-prive*.jks
