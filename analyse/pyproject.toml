@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "acceleroap"
-version = "2.0.0"
+version = "2.0.1"
 description = "Analyse des données d'accélérométrie enregistrées par l'appli AccéléroAP"
 readme = "../README.md"
 requires-python = ">=3.10"

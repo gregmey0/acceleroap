@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlsplit
 import pandas as pd
 
 from . import __version__, codeqr, etude, fiche
-from .base import Cancelled, export_results, read_tables, set_exclusion, study_payload, update_database
+from .base import Cancelled, export_results, read_tables, set_exclusion, study_payload, update_database, upgrade
 
 MAX_BODY = 5_000_000
 
@@ -80,6 +80,8 @@ class Study:
         self.clients = 0
         self.last_client = time.monotonic()
         self.force_stop = False
+        self.checked: Path | None = None      # base dont le format a été vérifié
+        self.upgrade_lock = threading.Lock()
         for r in etude.load_prefs()["recentes"]:
             if Path(r).exists():
                 self.db = Path(r)
@@ -95,7 +97,24 @@ class Study:
         s = etude.load_study(self.need())
         return Path(s["participants"]) if s["participants"] else self.need().parent / "participants.csv"
 
+    def ready(self) -> None:
+        """Une base de la version 1 est mise à niveau dès l'ouverture, après une copie de sauvegarde."""
+        with self.upgrade_lock:
+            if self.db is None or self.checked == self.db:
+                return
+            try:
+                upgrade(self.db)
+            except (OSError, sqlite3.Error, ValueError) as e:
+                raise ApiError(f"Cette étude n'a pas pu être ouverte ou mise à niveau ({e}). Elle n'a pas été "
+                               "modifiée. Fermez les autres logiciels qui l'utilisent (Nextcloud, OneDrive, "
+                               "DB Browser), puis relancez. Vous pouvez aussi ouvrir une autre étude dans Réglages.") from e
+            self.checked = self.db
+
     def state(self) -> dict:
+        try:
+            self.ready()
+        except ApiError:
+            pass                              # expliqué à la lecture des données
         out = {"version": __version__, "etude": None, "travail": self.job.view() if self.job else None,
                "dialogues": self.has_dialogs, "dossier_conseille": str(etude.documents()),
                "recentes": [{"chemin": r, "titre": etude.study_title(r) or Path(r).parent.name}
@@ -114,19 +133,21 @@ class Study:
             out["etude"] = {**s, "chemin": str(self.db), "dossier_etude": str(self.db.parent),
                             "maj": info.get("derniere_mise_a_jour"), "mdp_connu": bool(self.password),
                             "parametres": etude.read_params(self.db), "fiche": str(self.register_path()),
-                            "excel": self.db.with_suffix(".xlsx").exists()}
+                            "excel": self.db.with_suffix(".xlsx").exists(),
+                            "a_recalculer": info.get("a_recalculer") == "1"}
         return out
 
     def data(self) -> dict | None:
         db = self.need()
         if not db.exists():
             return None
+        self.ready()
         con = sqlite3.connect(db)
         try:
             t = read_tables(con)
         finally:
             con.close()
-        if t["jours"].empty or "source" not in t["jours"]:
+        if t["jours"].empty:
             return None
         return study_payload(t, etude.study_config(db), self.register_path(), etude.study_title(db))
 

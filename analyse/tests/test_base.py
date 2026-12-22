@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from acceleroap.accord import agreement_days
-from acceleroap.base import Cancelled, read_tables, set_exclusion, study_payload, update_database
+from acceleroap.base import Cancelled, read_tables, set_exclusion, study_payload, update_database, upgrade
 from acceleroap.config import load_config
 from acceleroap.simulation import simulate
 from cwa_synthetique import walking_signal, write_cwa
@@ -152,3 +152,70 @@ def test_base_version_1_mise_a_niveau(depot, tmp_path):
     update_database(vide, db, cfg_fast(), log=QUIET)
     assert rows(db, "SELECT source, COUNT(*) FROM jours GROUP BY source") == [("telephone", 4)]
     assert rows(db, "SELECT COUNT(*) FROM minutes")[0][0] > 1000
+
+
+def en_version_1(db):
+    """Remet une base au format de la version 1.5 : ni source, ni suivi des archives absentes."""
+    con = sqlite3.connect(db)
+    keys = {"jours": "participant, date", "profil_horaire": "participant, date, heure",
+            "minutes": "participant, t_ms", "qualite": "participant"}
+    for t, k in keys.items():
+        df = pd.read_sql(f"SELECT * FROM {t}", con).drop(columns=["source"])
+        if t == "qualite":
+            df = df.drop(columns=[c for c in df if c not in (
+                "participant", "telephone", "emplacement", "calibration_appliquee", "erreur_calibration_mg",
+                "bruit_capteur_mg", "nb_archives", "messages", "analyse_le")])
+        con.execute(f"DROP TABLE {t}")
+        con.execute(pd.io.sql.get_schema(df, t, keys=k.split(", "), con=con))
+        df.to_sql(t, con, if_exists="append", index=False)
+    f = pd.read_sql("SELECT chemin, empreinte, participants, dates, vu_le FROM fichiers", con)
+    con.execute("DROP TABLE fichiers")
+    con.execute("CREATE TABLE fichiers (chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)")
+    f.to_sql("fichiers", con, if_exists="append", index=False)
+    con.execute("DROP TABLE exclusions")
+    con.execute("DELETE FROM infos WHERE cle='schema'")
+    con.execute("INSERT OR REPLACE INTO infos VALUES ('version_outil', '1.5.0')")
+    con.commit()
+    con.close()
+
+
+def test_etude_version_1_ouverte_dans_le_logiciel(depot, tmp_path, monkeypatch):
+    """Ouvrir une étude de la version 1 : lisible aussitôt, sauvegardée, puis recalculée sans perte."""
+    from acceleroap.serveur import Study
+    monkeypatch.setenv("APPDATA", str(tmp_path / "prefs"))
+    d = tmp_path / "depot"
+    shutil.copytree(depot, d)
+    write_cwa(d / "P03.cwa", dt.datetime(2026, 12, 7, 9, 0, 0), walking_signal(4 * 3600, 100.0, still_from=1800, seed=1))
+    db = tmp_path / "e" / "etude.sqlite"
+    update_database(d, db, cfg_fast(), log=QUIET)
+    ref = rows(db, "SELECT participant, source, date, pas_total FROM jours ORDER BY 1, 2, 3")
+    en_version_1(db)
+    old = db.read_bytes()
+
+    s = Study()
+    s.open_study(str(db))
+    st = s.state()["etude"]
+    assert st["a_recalculer"] is True
+    assert {(j["participant"], j["source"]) for j in s.data()["jours"]} == {(r[0], r[1]) for r in ref}
+    assert (db.parent / "etude.sqlite.sauvegarde-v1").read_bytes() == old
+    assert not list(db.parent.glob("*.mise-a-niveau"))
+
+    for f in d.glob("*P02*2026-12-08*"):          # une archive a disparu depuis
+        f.unlink()
+    update_database(d, db, cfg_fast(), log=QUIET)
+    assert rows(db, "SELECT participant, source, date, pas_total FROM jours ORDER BY 1, 2, 3") == ref
+    assert s.state()["etude"]["a_recalculer"] is False
+    assert upgrade(db) is None                     # déjà à niveau : rien à faire
+
+
+def test_mise_a_niveau_interrompue_laisse_la_base_intacte(depot, tmp_path, monkeypatch):
+    db = tmp_path / "etude.sqlite"
+    update_database(depot, db, cfg_fast(), log=QUIET)
+    en_version_1(db)
+    old = db.read_bytes()
+    import acceleroap.base as base
+    monkeypatch.setattr(base, "_prepare", lambda *_: (_ for _ in ()).throw(sqlite3.OperationalError("coupure")))
+    with pytest.raises(sqlite3.OperationalError):
+        upgrade(db)
+    assert db.read_bytes() == old
+    assert not list(tmp_path.glob("*.mise-a-niveau"))

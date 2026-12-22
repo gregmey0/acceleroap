@@ -21,6 +21,8 @@ import datetime as dt
 import hashlib
 import json
 import math
+import os
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -108,7 +110,7 @@ def _store(con, table: str, df: pd.DataFrame, pid: str, source: str, keep_dates:
 
 # --------------------------------------------------------------------------- schéma
 def _prepare(con, log) -> bool:
-    """Crée ou met à niveau le schéma. Renvoie True si tout doit être recalculé."""
+    """Crée ou met à niveau le schéma. Renvoie True si la base venait de la version 1."""
     con.execute("CREATE TABLE IF NOT EXISTS infos (cle TEXT PRIMARY KEY, valeur TEXT)")
     migrated = False
     if _table_exists(con, "jours") and "source" not in _columns(con, "jours"):
@@ -125,12 +127,19 @@ def _prepare(con, log) -> bool:
             con.execute(pd.io.sql.get_schema(df, t, keys=KEYS[t], con=con))
             df.to_sql(t, con, if_exists="append", index=False)
         migrated = True
+        con.execute("INSERT OR REPLACE INTO infos VALUES ('a_recalculer', '1')")
     con.execute("""CREATE TABLE IF NOT EXISTS fichiers (
         chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)""")
     have = _columns(con, "fichiers")
     if "sources" not in have:
+        # version 1 : la source n'était pas notée. Elle se déduit du type de fichier ; l'empreinte est
+        # vidée pour que l'archive soit relue. La ligne reste : si l'archive n'est plus dans le dossier,
+        # ses journées seront conservées.
         con.execute("ALTER TABLE fichiers ADD COLUMN sources TEXT")
-        con.execute("DELETE FROM fichiers")   # relues : la source n'était pas notée
+        for chemin, parts in con.execute("SELECT chemin, participants FROM fichiers").fetchall():
+            src = "axivity" if str(chemin).lower().endswith(".cwa") else "telephone"
+            con.execute("UPDATE fichiers SET empreinte='', sources=? WHERE chemin=?",
+                        ("|".join(src for _ in _split(parts)), chemin))
     if "absente" not in have:
         con.execute("ALTER TABLE fichiers ADD COLUMN absente INTEGER DEFAULT 0")
     con.execute("""CREATE TABLE IF NOT EXISTS exclusions (
@@ -138,6 +147,38 @@ def _prepare(con, log) -> bool:
         PRIMARY KEY (participant, source, date))""")
     con.execute("INSERT OR REPLACE INTO infos VALUES ('schema', ?)", (str(SCHEMA),))
     return migrated
+
+
+def upgrade(db_path: str | Path, log=lambda *_: None) -> Path | None:
+    """Met à niveau une base de la version 1, si c'en est une. Renvoie la copie de l'ancienne base.
+
+    Le travail se fait sur un double, échangé à la fin : une interruption laisse la base intacte.
+    """
+    db_path = Path(db_path)
+    if not db_path.exists():
+        return None
+    con = sqlite3.connect(db_path)
+    try:
+        if not _table_exists(con, "jours") or "source" in _columns(con, "jours"):
+            return None
+    finally:
+        con.close()
+    backup = db_path.with_name(db_path.name + ".sauvegarde-v1")
+    double = db_path.with_name(db_path.name + ".mise-a-niveau")
+    try:
+        shutil.copy2(db_path, double)
+        con = sqlite3.connect(double)
+        try:
+            _prepare(con, log)
+            con.commit()
+        finally:
+            con.close()
+        if not backup.exists():
+            shutil.copy2(db_path, backup)
+        os.replace(double, db_path)
+    finally:
+        double.unlink(missing_ok=True)
+    return backup
 
 
 # --------------------------------------------------------------------------- mise à jour
@@ -149,10 +190,12 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     out_dir = db_path.parent
+    upgrade(db_path, log)
     con = sqlite3.connect(db_path)
     try:
-        full = _prepare(con, log) or full
+        _prepare(con, log)
         infos = dict(con.execute("SELECT cle, valeur FROM infos"))
+        full = full or infos.get("a_recalculer") == "1"
         phash = _params_hash(cfg)
         if infos.get("parametres", phash) != phash and not full:
             log("Les paramètres d'analyse ont changé : la base est recalculée.")
@@ -244,6 +287,7 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
             for k, v in (("parametres", phash), ("version_outil", __version__),
                          ("parametres_json", json.dumps(cfg, ensure_ascii=False, default=str))):
                 con.execute("INSERT OR REPLACE INTO infos VALUES (?, ?)", (k, v))
+            con.execute("DELETE FROM infos WHERE cle='a_recalculer'")
         con.execute("INSERT OR REPLACE INTO infos VALUES ('derniere_mise_a_jour', ?)", (now,))
         con.commit()
         step(1, 1, "Écriture des résultats")
@@ -320,6 +364,7 @@ def store_result(con, r, phash: str, now: str, n_files: int, keep: set[str] = fr
 # --------------------------------------------------------------------------- exclusions
 def set_exclusion(db_path: str | Path, participant: str, source: str, date: str, motif: str | None) -> None:
     """Exclut une journée (date) ou tout un participant (date vide) ; motif None : réintègre."""
+    upgrade(db_path)
     con = sqlite3.connect(db_path)
     try:
         _prepare(con, lambda *_: None)

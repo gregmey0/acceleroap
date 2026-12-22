@@ -2,7 +2,7 @@
  * téléphones, réglages, exclusions. Présent seulement dans le logiciel (pas dans les fichiers transmis). */
 (function () {
   "use strict";
-  var A = App, h = A.h, add = A.add, btn = A.btn, ST = null, JOB = null, jeton = "", dirty = false, wasRunning = false, dismissed = false, home = false;
+  var A = App, h = A.h, add = A.add, btn = A.btn, ST = null, JOB = null, jeton = "", dirty = false, wasRunning = false, dismissed = false, home = false, toldOld = "";
   var esc = document.createElement("div");
 
   // ------------------------------------------------------------------ dialogue avec le serveur local
@@ -23,8 +23,16 @@
   function load() {
     return api("etat", null, true).then(function (s) {
       ST = s; if (!ST.etude) { A.setData(null); return welcome(); }
-      return api("donnees", null, true).then(function (d) { document.body.classList.remove("seul"); A.setData(d); var id = location.hash.slice(2), known = A.page() || id; if (!d || !d.jours.length) { if (["gens", "qr", "reglages"].indexOf(known) < 0) known = "demarrer"; } else if (!known || known === "demarrer" || home) known = "accueil"; home = false; A.setPage(known); A.render(); });
+      return api("donnees", null, true).catch(function (e) { fail(e); return null; }).then(function (d) { document.body.classList.remove("seul"); A.setData(d); var id = location.hash.slice(2), known = A.page() || id; if (!d || !d.jours.length) { if (["gens", "qr", "reglages"].indexOf(known) < 0) known = "demarrer"; } else if (!known || known === "demarrer" || home) known = "accueil"; home = false; A.setPage(known); A.render(); if (d && d.jours.length && ST.etude.a_recalculer && ST.etude.chemin !== toldOld) oldBase(); });
     }).catch(fail);
+  }
+  // base de la version 1 : lisible tout de suite, mais ses valeurs datent de l'ancien calcul
+  function oldBase() {
+    toldOld = ST.etude.chemin;
+    dialogue("Étude de l'ancienne version", h("div", null,
+      h("p", null, "Elle a été mise à niveau. Une copie de l'ancienne base est gardée à côté, sous le nom acceleroap_etude.sqlite.sauvegarde-v1.".replace("acceleroap_etude.sqlite", ST.etude.chemin.split(/[\\/]/).pop())),
+      h("p", null, "Les valeurs affichées viennent encore de l'ancien calcul. Recalculez-les à partir des archives, surtout si un téléphone et un Axivity portaient le même code : ils étaient mélangés.")),
+      [["Plus tard", null, "sec"], ["Recalculer maintenant", function () { update(true); }]]);
   }
   function openStudy(p) { return api("etude/ouvrir", { chemin: p }).then(function () { A.setPage(""); history.replaceState(null, "", "#/"); return load(); }, fail); }
   function chooseStudy() {
