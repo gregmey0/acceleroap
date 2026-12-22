@@ -143,6 +143,7 @@ fun StatusLine(status: DayStatus, detail: String? = null) {
 fun DayRibbon(segments: List<Segment>, fromMin: Int, toMin: Int, blind: Boolean, modifier: Modifier = Modifier, height: Int = 34, hours: Boolean = true) {
     val c = LocalDataColors.current
     val colors = listOf(c.still, c.light, c.moderate, c.vigorous)
+    val shown = if (blind) mergeContiguous(segments) else segments
     val total = segments.sumOf { it.minutes }
     val label = if (blind) "Mesuré pendant ${duration(total)}" else
         "Frise de la journée : sans bouger ${duration(segments.filter { it.level == 0 }.sumOf { it.minutes })}, " +
@@ -150,9 +151,9 @@ fun DayRibbon(segments: List<Segment>, fromMin: Int, toMin: Int, blind: Boolean,
     Column(modifier.semantics { contentDescription = label }) {
         Canvas(Modifier.fillMaxWidth().height(height.dp).clip(RoundedCornerShape(6.dp)).background(c.track)) {
             val k = size.width / (toMin - fromMin).coerceAtLeast(1)
-            for (s in segments) {
+            for (s in shown) {
                 val x = (s.startMin - fromMin) * k
-                drawRect(if (blind) c.recorded else colors[s.level], Offset(x, 0f), Size((s.minutes * k).coerceAtLeast(1f), size.height))
+                drawRect(if (blind) c.recorded else colors[s.level], Offset(x, 0f), Size((s.minutes * k + 0.5f).coerceAtLeast(1f), size.height))
             }
         }
         if (hours) {
@@ -166,6 +167,14 @@ fun DayRibbon(segments: List<Segment>, fromMin: Int, toMin: Int, blind: Boolean,
             }
         }
     }
+}
+
+/** Mode étude : un seul bloc par période mesurée, sans joints qui laisseraient deviner l'activité. */
+fun mergeContiguous(segments: List<Segment>): List<Segment> = segments.fold(ArrayList()) { out, s ->
+    val last = out.lastOrNull()
+    if (last != null && last.startMin + last.minutes == s.startMin) out[out.size - 1] = last.copy(minutes = last.minutes + s.minutes, level = 0)
+    else out.add(s.copy(level = 0))
+    out
 }
 
 /** Heures de la frise : multiples de 2 ou 3 h autour de la journée, au moins 8 h. */

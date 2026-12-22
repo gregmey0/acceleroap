@@ -225,5 +225,5 @@ body.seul{display:block}body.seul #rail{display:none}body.seul main{margin:0 aut
 body{display:block;background:#fff;font-size:12.5px}#rail,#filtres,#tete,.travail,.outils,.nonimp,#bulle,#annonces{display:none!important}
 main{padding:0;max-width:none}.bloc{padding:0;margin:0 0 14px}.a4{padding:0;margin:0;max-width:none;break-after:page}.a4:last-child{break-after:auto}
 .a4 h1{font-size:23px}.a4 .intro{font-size:14px;margin:6px 0 10px}.a4 .chiffres dd{font-size:21px}.a4 h2{margin:14px 0 4px;font-size:15px}.a4 .note{font-size:11px;margin-top:12px}
-.a4 textarea{border:0;padding:0;min-height:0}.a4 textarea:placeholder-shown{display:none}
+.a4 textarea{border:0;padding:0;min-height:0}.a4 section:has(textarea:placeholder-shown){display:none}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}figure,section{break-inside:avoid}.cadre{max-height:none;overflow:visible}}

@@ -21,7 +21,9 @@ ou GENEActiv), une vidéo ou un comptage manuel des pas.
 | Alternance assis ↔ debout (10 transitions) | 3 min | passages assis → debout |
 
 Analyse : pour chaque variable, biais moyen et limites d'agrément de Bland-Altman avec
-leurs IC à 95 %, pour le téléphone contre la référence et pour Android contre iPhone.
+leurs IC à 95 %, pour le téléphone contre la référence et pour Android contre iPhone. Avec un
+capteur Axivity, la page *Téléphone et Axivity* du logiciel fait ce calcul : nommez le fichier
+`.cwa` avec le code du participant. Fixez avant l'étude l'écart que vous jugez acceptable.
 
 ## 2. Journée de travail réelle (2–3 jours, mêmes participants)
 

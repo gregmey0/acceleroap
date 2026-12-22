@@ -55,5 +55,7 @@ class ProcessingTest {
         fun m(i: Int, enmo: Double, steps: Int = 0, n: Int = 1800) = MinuteRecord(t0 + i * 60_000L, n, enmo, 0.0, steps, 0, 0.0)
         val s = DayStrip.of(listOf(m(0, 5.0), m(1, 6.0), m(2, 80.0), m(3, 20.0, 110), m(4, 300.0), m(5, 5.0, n = 100), m(6, 50.0)), zone)
         assertEquals(listOf(Segment(540, 2, 0), Segment(542, 2, 2), Segment(544, 1, 3), Segment(546, 1, 1)), s)
+        // mode étude : rien ne distingue les niveaux d'activité
+        assertEquals(listOf(Segment(540, 5, 0), Segment(546, 1, 0)), fr.lapec.acceleroap.ui.mergeContiguous(s))
     }
 }

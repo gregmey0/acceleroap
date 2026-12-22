@@ -8,7 +8,8 @@ d'analyse ne dépend que de lui.
 Envoi automatique vers le dépôt Nextcloud : une archive par jour,
 `AcceleroAP_<participant>_<date>_<AAAAMMJJ-HHMMSS de l'envoi>.zip`.
 Partage manuel : `AcceleroAP_<participant>_<premier-jour>_<dernier-jour>.zip`.
-Le contenu est le même dans les deux cas :
+Le contenu est le même dans les deux cas. Si le téléphone a servi à plusieurs personnes, l'archive
+partagée contient un dossier par personne, chacun avec son `meta.json` :
 
 ```
 AcceleroAP_<participant>_<...>.zip
@@ -32,7 +33,7 @@ jours et les heures.
 | `format_version` | 1 | version de ce format |
 | `plateforme` | `android` (`ios` plus tard) | |
 | `fabricant`, `modele`, `version_os` | `samsung`, `SM-S911B`, `15` | |
-| `participant` | `P07` | identifiant saisi dans l'appli |
+| `participant` | `ABC123` | code de la personne mesurée ces jours-là (noté au début de la mesure) |
 | `emplacement_telephone` | `poche_avant` | déclaré par le participant ; active l'estimation de la posture |
 | `fuseau` | `Europe/Paris` | |
 | `unites` | `mg` | toujours mg |
@@ -89,6 +90,7 @@ Depuis la version 1.2 de l'appli, le fichier de session est réécrit toutes les
 
 | Champ | Contenu |
 |---|---|
+| `participant` | code de la personne mesurée (depuis la version 2.0) |
 | `reprise_apres_fermeture` | `true` si l'enregistrement a été relancé après une fermeture par le système |
 | `etat_telephone` | au début de l'enregistrement : `optimisation_batterie_retiree`, `economie_energie_active`, `restriction_arriere_plan`, `categorie_veille`, `notifications_autorisees`, `podometre_autorise`, `famille_marque`, `reglages_marque_coches` / `reglages_marque_total`, `dernier_test` |
 | `fiabilite` | `couverture` (part du temps avec des mesures), `interruptions_sup_1min`, `interruption_max_s`, `temps_sans_mesure_s` |
@@ -104,5 +106,10 @@ L'outil d'analyse accepte aussi, à côté des archives, les fichiers `.cwa` des
 Axivity AX3 / AX6 (format Open Movement : en-tête « MD », blocs « AX » de 512 octets, codage
 compressé 3 × 10 bits ou entiers 16 bits). Ils sont convertis en mg et en temps universel,
 puis suivent la même chaîne que les archives (`analyse/acceleroap/axivity.py`). Le code du
-participant est le nom du fichier.
+participant est le nom du fichier. Dans les résultats, la colonne `source` (`telephone` ou
+`axivity`) distingue les deux mesures d'une même personne.
+
+## Code QR de réglage
+
+Créé par le logiciel, lu par l'appli. Description et exemple : `analyse/acceleroap/codeqr.py`.
 

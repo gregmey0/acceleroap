@@ -191,7 +191,7 @@ var G = (function () {
 
   /* Colonnes par heure avec IC, ou une ligne par série. */
   function columns(box, xs, st, o) {
-    var W = width(box), H = o.h || 280, L = 58, R = 12, T = 34, B = 26, vals = st.map(function (d) { return d.n ? d.mean : 0; }), hi = Math.max.apply(null, vals.concat(st.map(function (d) { return d.n > 2 ? Math.min(d.hi, 2 * Math.max.apply(null, vals)) : 0; })));
+    var W = width(box), H = o.h || 280, L = 58, R = 12, T = 34, B = 26, vals = st.map(function (d) { return d.n ? d.mean : 0; }), hi = Math.max.apply(null, vals.concat(st.map(function (d) { return d.n > 2 && o.ci !== false ? Math.min(d.hi, 2 * Math.max.apply(null, vals)) : 0; })));
     var tk = ticks(0, hi || 1, 4), y = lin(0, tk[tk.length - 1], H - B, T), g = svg(W, H, o.label), bw = (W - L - R) / xs.length, w = Math.min(28, bw * 0.66);
     yaxis(g, y, tk, L, W - R, o.label, T);
     xs.forEach(function (t, i) {
