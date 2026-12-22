@@ -54,9 +54,29 @@ class Prefs(context: Context) {
         get() = p.getLong("rec_until", 0L)
         set(v) { p.edit().putLong("rec_until", v).apply() }
 
-    var exportedDays: Set<String>
-        get() = p.getStringSet("exported", emptySet()) ?: emptySet()
-        set(v) { p.edit().putStringSet("exported", HashSet(v)).apply() }
+    /** Accueil guidé terminé (une installation existante, déjà réglée, ne le revoit pas). */
+    var onboarded: Boolean
+        get() = p.getBoolean("onboarded", participant.isNotBlank())
+        set(v) { p.edit().putBoolean("onboarded", v).apply() }
+
+    /** Code de l'espace investigateur ; vide = pas de code. Protège des changements par erreur. */
+    var pin: String
+        get() = p.getString("pin", "") ?: ""
+        set(v) { p.edit().putString("pin", v).apply() }
+
+    /** Journées remises à la main et confirmées, sous la forme "AAAA-MM-JJ|horodatage_ms". */
+    private var deliveredDays: Set<String>
+        get() = p.getStringSet("delivered", emptySet()) ?: emptySet()
+        set(v) { p.edit().putStringSet("delivered", HashSet(v)).apply() }
+
+    fun deliveredAt(date: String): Long? =
+        deliveredDays.firstOrNull { it.startsWith("$date|") }?.substringAfter('|')?.toLongOrNull()
+
+    @Synchronized
+    fun markDelivered(dates: Collection<String>, whenMs: Long) {
+        deliveredDays = deliveredDays.filterNot { d -> dates.any { d.startsWith("$it|") } }.toSet() + dates.map { "$it|$whenMs" }
+        pendingDays = pendingDays - dates.toSet()
+    }
 
     // ---------------------------------------------------------------- envoi au laboratoire
     /** Lien de partage Nextcloud en mode « dépôt de fichiers » (https://…/s/<jeton>). */
@@ -85,6 +105,11 @@ class Prefs(context: Context) {
     private var sentDays: Set<String>
         get() = p.getStringSet("sent", emptySet()) ?: emptySet()
         set(v) { p.edit().putStringSet("sent", HashSet(v)).apply() }
+
+    /** Vrai si le serveur a refusé le dernier envoi : réessayer seul ne sert à rien. */
+    var uploadRefused: Boolean
+        get() = p.getBoolean("upload_refused", false)
+        set(v) { p.edit().putBoolean("upload_refused", v).apply() }
 
     var lastUploadError: String
         get() = p.getString("upload_error", "") ?: ""
@@ -177,17 +202,26 @@ class Prefs(context: Context) {
     fun markSent(date: String, whenMs: Long) {
         sentDays = sentDays.filterNot { it.startsWith("$date|") }.toSet() + "$date|$whenMs"
         pendingDays = pendingDays - date
-        exportedDays = exportedDays + date
     }
+
+    /** Oublie l'état d'envoi des journées effacées du téléphone. */
+    @Synchronized
+    fun forgetDays(dates: Collection<String>) {
+        sentDays = sentDays.filterNot { d -> dates.any { d.startsWith("$it|") } }.toSet()
+        deliveredDays = deliveredDays.filterNot { d -> dates.any { d.startsWith("$it|") } }.toSet()
+        pendingDays = pendingDays - dates.toSet()
+    }
+
+    fun placementLabel(): String = PLACEMENTS.firstOrNull { it.first == placement }?.second ?: placement
 
     companion object {
         val PLACEMENTS = listOf(
-            "poche_avant" to "Poche avant du pantalon (recommandé)",
+            "poche_avant" to "Poche avant du pantalon",
             "poche_arriere" to "Poche arrière du pantalon",
-            "ceinture" to "Ceinture / clip / brassard",
+            "ceinture" to "Ceinture, clip ou brassard",
             "veste" to "Poche de veste ou de blouse",
             "sac" to "Sac",
-            "main" to "Variable / dans la main",
+            "main" to "Variable, ou dans la main",
         )
     }
 }

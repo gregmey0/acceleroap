@@ -1,10 +1,10 @@
-# Compile l'appli Android à chaque envoi sur GitHub et publie l'APK dans la
-# page « Releases » du dépôt (version « apk-test », remplacée à chaque envoi).
+# Teste et compile l'appli Android à chaque envoi sur GitHub. Sur la branche main, publie l'APK dans
+# la page « Releases » du dépôt (version « apk-test », remplacée à chaque envoi).
 name: Appli Android
 
 on:
   push:
-    branches: [main]
+    branches: [main, "acceleroap-*"]     # hors de main : tests et compilation, sans publication
     # ActiPoche Lab (dossier actipoche/) a sa propre compilation : ses changements ne
     # recompilent pas AccéléroAP.
     paths-ignore:
@@ -15,6 +15,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
     defaults:
@@ -27,23 +28,65 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Compiler l'APK
+      - name: Tests (calculs, envois, code QR) et images des écrans
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest --stacktrace
+      - name: Rapport des tests en échec
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as E
+          for f in glob.glob("app/build/test-results/**/*.xml", recursive=True):
+              for c in E.parse(f).getroot().iter("testcase"):
+                  for x in c.findall("failure"):
+                      print("ÉCHEC", c.get("classname"), c.get("name"), "\n", (x.text or "")[:1500])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ecrans
+          path: android/app/build/ecrans
+      # Hors de main : les images des écrans rejoignent la documentation (docs/ecrans)
+      - name: Ranger les images des écrans dans la documentation
+        if: github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          mkdir -p docs/ecrans && cp android/app/build/ecrans/*.png docs/ecrans/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/ecrans
+          git diff --cached --quiet || { git commit -q -m "Images des écrans de l'appli [skip ci]" && git pull -q --rebase && git push -q; }
+      # Signature par votre clé privée si les secrets existent (docs/publication.md), sinon clé de test
+      - name: Compiler l'APK
+        env:
+          CLE_BASE64: ${{ secrets.ACCELEROAP_KEYSTORE_BASE64 }}
+          ACCELEROAP_KEYSTORE_MDP: ${{ secrets.ACCELEROAP_KEYSTORE_MDP }}
+          ACCELEROAP_CLE_ALIAS: ${{ secrets.ACCELEROAP_CLE_ALIAS || 'acceleroap' }}
+        run: |
+          if [ -n "$CLE_BASE64" ]; then
+            echo "$CLE_BASE64" | base64 -d > "$RUNNER_TEMP/cle.jks"
+            export ACCELEROAP_KEYSTORE="$RUNNER_TEMP/cle.jks"
+          else
+            echo "::notice::APK signée par la clé de TEST (voir docs/publication.md)."
+          fi
+          ./gradlew assembleRelease --stacktrace
+          rm -f "$RUNNER_TEMP/cle.jks"
+          ls -la app/build/outputs/apk/release
       - uses: actions/upload-artifact@v4
         with:
           name: AcceleroAP-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/app-release.apk
       - name: Publier l'APK dans « Releases »
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk AcceleroAP.apk
+          cp app/build/outputs/apk/release/app-release.apk AcceleroAP.apk
           gh release delete apk-test --yes --cleanup-tag || true
           gh release create apk-test AcceleroAP.apk --prerelease \
-            --title "AccéléroAP – version de test" \
+            --title "AccéléroAP – appli Android" \
             --notes "APK compilée automatiquement (commit ${GITHUB_SHA::7}). Téléchargez AcceleroAP.apk sur le téléphone et ouvrez-la pour l'installer."
 
   analyse:

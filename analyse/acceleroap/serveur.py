@@ -1,0 +1,596 @@
+"""Logiciel AccéléroAP : serveur local et fenêtre.
+
+Le logiciel est une page affichée dans sa propre fenêtre (Edge ou Chrome en mode application ;
+à défaut, le navigateur habituel). Elle dialogue avec ce petit serveur, qui n'écoute que sur
+cet ordinateur (127.0.0.1) et exige un jeton tiré au hasard à chaque lancement : ni le réseau
+ni un autre site ouvert dans le navigateur ne peuvent lire les données.
+
+Le programme s'arrête quand la fenêtre est fermée (et que l'analyse en cours est terminée).
+Le mot de passe Nextcloud n'est jamais écrit : il reste en mémoire le temps d'un lancement.
+"""
+from __future__ import annotations
+
+import hmac
+import http.server
+import json
+import os
+import queue
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import webbrowser
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pandas as pd
+
+from . import __version__, codeqr, etude, fiche
+from .base import Cancelled, export_results, read_tables, set_exclusion, study_payload, update_database
+
+MAX_BODY = 5_000_000
+
+
+class ApiError(ValueError):
+    """Erreur à montrer telle quelle à l'utilisateur."""
+
+
+def open_path(p: str | Path) -> None:
+    """Ouvre un fichier ou un dossier avec le logiciel par défaut du système."""
+    p = str(p)
+    if sys.platform.startswith("win"):
+        os.startfile(p)  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", p],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# --------------------------------------------------------------------------- travail en cours
+class Job:
+    def __init__(self, name: str):
+        self.name, self.lines, self.done, self.total, self.text = name, [], 0, 0, "Préparation"
+        self.running, self.error, self.cancel, self.result = True, "", False, None
+
+    def log(self, msg="") -> None:
+        self.lines.append(str(msg))
+
+    def progress(self, done, total, text) -> None:
+        self.done, self.total, self.text = done, total, text
+
+    def view(self) -> dict:
+        return {"nom": self.name, "en_cours": self.running, "fait": self.done, "total": self.total, "texte": self.text,
+                "journal": self.lines[-200:], "erreur": self.error, "annule": self.cancel, "resultat": self.result}
+
+
+# --------------------------------------------------------------------------- application
+class Study:
+    """État du logiciel : étude ouverte, travail en cours, fenêtres de choix de fichiers."""
+
+    def __init__(self):
+        self.db: Path | None = None
+        self.password = os.environ.get("ACCELEROAP_MDP", "")
+        self.job: Job | None = None
+        self.lock = threading.Lock()
+        self.dialogs: queue.Queue = queue.Queue()
+        self.has_dialogs = False
+        self.clients = 0
+        self.last_client = time.monotonic()
+        self.force_stop = False
+        for r in etude.load_prefs()["recentes"]:
+            if Path(r).exists():
+                self.db = Path(r)
+                break
+
+    # ---- lecture
+    def need(self) -> Path:
+        if self.db is None:
+            raise ApiError("Aucune étude ouverte.")
+        return self.db
+
+    def register_path(self) -> Path:
+        s = etude.load_study(self.need())
+        return Path(s["participants"]) if s["participants"] else self.need().parent / "participants.csv"
+
+    def state(self) -> dict:
+        out = {"version": __version__, "etude": None, "travail": self.job.view() if self.job else None,
+               "dialogues": self.has_dialogs, "dossier_conseille": str(etude.documents()),
+               "recentes": [{"chemin": r, "titre": etude.study_title(r) or Path(r).parent.name}
+                            for r in etude.load_prefs()["recentes"] if Path(r).exists()]}
+        if self.db is not None:
+            s = etude.load_study(self.db)
+            info = {}
+            if self.db.exists():
+                con = sqlite3.connect(self.db)
+                try:
+                    info = dict(con.execute("SELECT cle, valeur FROM infos"))
+                except sqlite3.Error:
+                    pass
+                finally:
+                    con.close()
+            out["etude"] = {**s, "chemin": str(self.db), "dossier_etude": str(self.db.parent),
+                            "maj": info.get("derniere_mise_a_jour"), "mdp_connu": bool(self.password),
+                            "parametres": etude.read_params(self.db), "fiche": str(self.register_path()),
+                            "excel": self.db.with_suffix(".xlsx").exists()}
+        return out
+
+    def data(self) -> dict | None:
+        db = self.need()
+        if not db.exists():
+            return None
+        con = sqlite3.connect(db)
+        try:
+            t = read_tables(con)
+        finally:
+            con.close()
+        if t["jours"].empty or "source" not in t["jours"]:
+            return None
+        return study_payload(t, etude.study_config(db), self.register_path(), etude.study_title(db))
+
+    # ---- étude
+    def open_study(self, path: str) -> None:
+        db = Path(path)
+        if db.is_dir():
+            found = sorted(db.glob("*.sqlite"))
+            if not found:
+                raise ApiError("Ce dossier ne contient pas d'étude AccéléroAP (fichier .sqlite).")
+            db = found[0]
+        if not db.exists() or db.suffix.lower() != ".sqlite":
+            raise ApiError(f"Étude introuvable : {path}")
+        self.db = db.resolve()
+        etude.remember(self.db)
+
+    def new_study(self, titre: str, dossier: str) -> None:
+        titre, folder = titre.strip(), Path(dossier.strip())
+        if not titre:
+            raise ApiError("Donnez un nom à l'étude.")
+        if not dossier.strip() or not folder.is_absolute():
+            raise ApiError("Choisissez le dossier où ranger l'étude.")
+        folder.mkdir(parents=True, exist_ok=True)
+        db = folder / etude.DB_NAME
+        if db.exists():
+            raise ApiError("Ce dossier contient déjà une étude. Ouvrez-la, ou choisissez un autre dossier.")
+        etude.save_study(db, {"titre": titre})
+        con = sqlite3.connect(db)
+        try:
+            from .base import _prepare
+            _prepare(con, lambda *_: None)
+            con.commit()
+        finally:
+            con.close()
+        self.db = db.resolve()
+        etude.remember(self.db)
+
+    # ---- travaux
+    def start(self, name: str, target) -> None:
+        with self.lock:
+            if self.job and self.job.running:
+                raise ApiError("Une analyse est déjà en cours.")
+            job = self.job = Job(name)
+
+        def run():
+            try:
+                job.result = target(job)
+            except Cancelled:
+                job.log("Analyse arrêtée : ce qui était déjà calculé est gardé.")
+            except (ValueError, RuntimeError, SystemExit, OSError) as e:
+                job.error = str(e) or type(e).__name__
+                job.log("Problème : " + job.error)
+            except Exception as e:  # noqa: BLE001
+                job.error = f"{type(e).__name__} : {e}"
+                job.log(traceback.format_exc())
+            finally:
+                job.running = False
+        threading.Thread(target=run, daemon=True, name="analyse").start()
+
+    def refresh(self, password: str | None, full: bool) -> None:
+        db, s = self.need(), etude.load_study(self.need())
+        if password:
+            self.password = password
+        if s["source"] == "nextcloud":
+            if not s["webdav"] or not s["utilisateur"]:
+                raise ApiError("Indiquez l'adresse WebDAV et votre identifiant dans Réglages.")
+            if not s["webdav"].lower().startswith("https://") and not os.environ.get("ACCELEROAP_HTTP_TEST"):
+                raise ApiError("L'adresse WebDAV doit commencer par https:// pour protéger le mot de passe.")
+            if not self.password:
+                raise ApiError("MOT_DE_PASSE")
+        elif not s["dossier"] or not Path(s["dossier"]).is_dir():
+            raise ApiError("Choisissez le dossier des archives dans Réglages.")
+        cfg = etude.study_config(db)
+
+        def work(job: Job):
+            depot = Path(s["dossier"]) if s["source"] != "nextcloud" else db.parent / "archives_recues"
+            if s["source"] == "nextcloud":
+                from .nextcloud import NextcloudError, sync_folder
+                job.progress(0, 0, "Récupération des archives sur Nextcloud")
+                try:
+                    sync_folder(s["webdav"], s["utilisateur"], self.password, depot, log=job.log,
+                                progress=job.progress, cancelled=lambda: job.cancel)
+                except NextcloudError as e:
+                    if "refusé par Nextcloud" in str(e):
+                        self.password = ""
+                    raise
+            return update_database(depot, db, cfg, full=full, log=job.log, progress=job.progress, cancelled=lambda: job.cancel)
+        self.start("Mise à jour", work)
+
+    def demo(self) -> None:
+        import tempfile
+        root = Path(tempfile.gettempdir()) / "AcceleroAP_demonstration"
+
+        def work(job: Job):
+            from .demo import build
+            shutil.rmtree(root, ignore_errors=True)
+            job.log("Création de données simulées et analyse…")
+            self.db = build(root, log=job.log, progress=job.progress, cancelled=lambda: job.cancel)
+            return {"demo": True}
+        self.start("Démonstration", work)
+
+    def rewrite_outputs(self) -> None:
+        """Réécrit Excel, page de résultats et bilans après une exclusion ou un changement de fiche."""
+        db = self.need()
+        con = sqlite3.connect(db)
+        try:
+            export_results(con, db.parent, db, etude.study_config(db), lambda *_: None, titre=etude.study_title(db))
+        finally:
+            con.close()
+
+    # ---- choix de fichiers (fenêtre du système)
+    def ask_path(self, kind: str, initial: str = "") -> str:
+        if not self.has_dialogs:
+            raise ApiError("Collez le chemin dans le champ : la fenêtre de choix n'est pas disponible ici.")
+        box: queue.Queue = queue.Queue()
+        self.dialogs.put((kind, initial, box))
+        return box.get(timeout=1800)
+
+
+# --------------------------------------------------------------------------- routes
+def _register_view(st: Study) -> dict:
+    df = fiche.load_register(st.register_path())
+    extra = [c for c in df.columns if c not in fiche.KEYS]
+    codes = sorted(fiche.codes_in_results(st.need().parent))
+    return {"colonnes": [{"k": k, "label": lab, "type": kind} for k, lab, kind in fiche.COLUMNS]
+            + [{"k": c, "label": c, "type": "text", "libre": True} for c in extra],
+            "lignes": df.to_dict(orient="records"), "codes_donnees": codes, "chemin": str(st.register_path())}
+
+
+def _save_register(st: Study, body: dict) -> dict:
+    rows = body.get("lignes") or []
+    known = fiche.codes_in_results(st.need().parent)
+    errors, seen = [], set()
+    for r in rows:
+        code = fiche.normalize_code(r.get("participant", ""))
+        for e in fiche.validate_row(r, seen, strict_code=code not in known):
+            errors.append({"participant": code, "message": e})
+        seen.add(code)
+    if errors:
+        return {"erreurs": errors}
+    cols = [c for c in body.get("libres") or [] if c and c not in fiche.KEYS]
+    df = pd.DataFrame(rows, columns=fiche.KEYS + cols).fillna("")
+    path = st.register_path()
+    if path.suffix.lower() in (".xlsx", ".xls"):
+        raise ApiError("La fiche est un fichier Excel : modifiez-la dans Excel, ou videz son chemin dans Réglages pour utiliser participants.csv.")
+    if path.exists():
+        shutil.copy2(path, path.with_suffix(".sauvegarde.csv"))
+    fiche.save_register(df, path)
+    return {"ok": True}
+
+
+def _new_codes(st: Study, n: int) -> list[str]:
+    """Codes d'anonymat tirés au hasard, sans les lettres et chiffres qui se confondent."""
+    used = set(fiche.codes_in_results(st.need().parent)) | set(fiche.load_register(st.register_path())["participant"])
+    out: list[str] = []
+    while len(out) < n:
+        c = "".join(secrets.choice("ABCDEFGHJKLMNPRTUVWXYZ") for _ in range(3)) + "".join(secrets.choice("23456789") for _ in range(3))
+        if c not in used:
+            used.add(c)
+            out.append(c)
+    return out
+
+
+def _qr(body: dict) -> dict:
+    base = {k: body.get(k) for k in ("u", "p", "e", "h", "w", "o", "r", "j", "l", "k")}
+    out = []
+    for code in body.get("codes") or [""]:
+        cfg = {**base, "c": code}
+        errs = codeqr.check(cfg)
+        if errs:
+            return {"erreurs": sorted(set(errs))}
+        text = codeqr.encode(cfg)
+        out.append({"code": code, "texte": text, "svg": codeqr.svg(text)})
+    return {"codes": out}
+
+
+def handle(st: Study, route: str, body: dict) -> dict | None:
+    if route == "etat":
+        return st.state()
+    if route == "donnees":
+        return st.data()
+    if route == "travail":
+        return st.job.view() if st.job else None
+    if route == "etude/ouvrir":
+        st.open_study(body["chemin"])
+        return st.state()
+    if route == "etude/nouvelle":
+        st.new_study(body.get("titre", ""), body.get("dossier", ""))
+        return st.state()
+    if route == "etude/reglages":
+        db = st.need()
+        if body.get("parametres"):
+            try:
+                etude.write_params(db, body["parametres"])
+            except (ValueError, TypeError) as e:
+                raise ApiError(f"Réglage refusé : {e}") from e
+        etude.save_study(db, body.get("etude") or {})
+        return st.state()
+    if route == "actualiser":
+        st.refresh(body.get("mdp"), bool(body.get("complet")))
+        return st.job.view()
+    if route == "demonstration":
+        st.demo()
+        return st.job.view()
+    if route == "annuler":
+        if st.job:
+            st.job.cancel = True
+        return {"ok": True}
+    if route == "parcourir":
+        return {"chemin": st.ask_path(body.get("type", "dossier"), body.get("depart", ""))}
+    if route == "participants":
+        return _register_view(st)
+    if route == "participants/enregistrer":
+        r = _save_register(st, body)
+        if r.get("ok"):
+            st.rewrite_outputs()
+        return r
+    if route == "participants/codes":
+        return {"codes": _new_codes(st, max(1, min(200, int(body.get("nombre", 1)))))}
+    if route == "exclusion":
+        set_exclusion(st.need(), body["participant"], body["source"], body.get("date", ""), body.get("motif"))
+        st.rewrite_outputs()
+        return {"ok": True}
+    if route == "qr":
+        return _qr(body)
+    if route == "ouvrir":
+        db = st.need()
+        target = {"excel": db.with_suffix(".xlsx"), "dossier": db.parent, "page": db.parent / "explorateur.html",
+                  "bilans": db.parent / "rapports" / "index.html", "fiche": st.register_path()}.get(body.get("quoi", ""))
+        if target is None or not target.exists():
+            raise ApiError("Ce fichier n'existe pas encore : actualisez les données.")
+        open_path(target)
+        return {"ok": True}
+    raise KeyError(route)
+
+
+GET_ROUTES = {"etat", "donnees", "travail", "participants"}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "AcceleroAP"
+    protocol_version = "HTTP/1.1"
+    study: Study
+    token: str
+    port: int
+
+    def log_message(self, *a):  # pas de journal des requêtes
+        pass
+
+    def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8", extra: dict | None = None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code: int = 200):
+        self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8"))
+
+    def _local(self) -> bool:
+        return self.headers.get("Host", "") in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+
+    def _authorized(self, given: str | None) -> bool:
+        return self._local() and hmac.compare_digest(given or "", self.token)
+
+    def do_GET(self):
+        u = urlsplit(self.path)
+        q = parse_qs(u.query)
+        if not self._local():
+            return self._send(403, b"")
+        if u.path == "/":
+            # la page est vide de données ; elle lit son jeton dans l'adresse, puis l'efface
+            from .explorateur import render_page
+            csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+                   "img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            return self._send(200, render_page(None).encode("utf-8"), "text/html; charset=utf-8",
+                              {"Content-Security-Policy": csp})
+        if u.path == "/presence":
+            return self._presence(q.get("jeton", [""])[0])
+        if not u.path.startswith("/api/"):
+            return self._send(404, b"")
+        if not self._authorized(self.headers.get("X-Jeton")):
+            return self._json({"erreur": "Session expirée : relancez le logiciel."}, 403)
+        route = u.path[5:]
+        if route not in GET_ROUTES:
+            return self._json({"erreur": "Adresse inconnue."}, 404)
+        self._run(route, {})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            self.close_connection = True
+            return self._json({"erreur": "Requête trop volumineuse."}, 413)
+        raw = self.rfile.read(n)
+        if not self._authorized(self.headers.get("X-Jeton")):
+            return self._json({"erreur": "Session expirée : relancez le logiciel."}, 403)
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            return self._json({"erreur": "Requête illisible."}, 400)
+        self._run(urlsplit(self.path).path.removeprefix("/api/"), body if isinstance(body, dict) else {})
+
+    def _run(self, route: str, body: dict):
+        try:
+            self._json(handle(self.study, route, body))
+        except ApiError as e:
+            self._json({"erreur": str(e)}, 422)
+        except KeyError as e:
+            self._json({"erreur": f"Demande incomplète ou inconnue ({e})."}, 404)
+        except PermissionError as e:
+            self._json({"erreur": f"Écriture impossible : {Path(str(e.filename or '')).name or 'le fichier'} est ouvert ailleurs ou protégé."}, 422)
+        except Exception as e:  # noqa: BLE001
+            self._json({"erreur": f"{type(e).__name__} : {e}"}, 500)
+
+    def _presence(self, token: str):
+        """Flux ouvert tant que la fenêtre existe : sa fermeture arrête le logiciel."""
+        if not self._authorized(token):
+            return self._send(403, b"")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.close_connection = True
+        st = self.study
+        with st.lock:
+            st.clients += 1
+        last = None
+        try:
+            while True:
+                view = json.dumps(st.job.view(), ensure_ascii=False) if st.job else "null"
+                if view != last:
+                    self.wfile.write(f"data: {view}\n\n".encode("utf-8"))
+                    last = view
+                else:
+                    self.wfile.write(b": .\n\n")
+                self.wfile.flush()
+                time.sleep(0.4)
+        except OSError:
+            pass
+        finally:
+            with st.lock:
+                st.clients -= 1
+                st.last_client = time.monotonic()
+
+
+def make_server(study: Study | None = None) -> tuple[http.server.ThreadingHTTPServer, str, Study]:
+    st = study or Study()
+    token = secrets.token_urlsafe(24)
+    cls = type("BoundHandler", (Handler,), {"study": st, "token": token})
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), cls)
+    srv.daemon_threads = True
+    cls.port = srv.server_address[1]
+    return srv, token, st
+
+
+# --------------------------------------------------------------------------- fenêtre
+def _app_browser() -> str | None:
+    """Navigateur capable d'ouvrir une page dans sa propre fenêtre, sans barre d'adresse."""
+    if sys.platform.startswith("win"):
+        roots = [os.environ.get(k, "") for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+        rel = [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"]
+        for r in rel:
+            for root in roots:
+                if root and (Path(root) / r).exists():
+                    return str(Path(root) / r)
+        return None
+    if sys.platform == "darwin":
+        for p in ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"):
+            if Path(p).exists():
+                return p
+        return None
+    return next((p for p in map(shutil.which, ("google-chrome", "chromium", "chromium-browser", "microsoft-edge")) if p), None)
+
+
+def open_window(url: str) -> subprocess.Popen | None:
+    """Ouvre la fenêtre du logiciel ; renvoie son processus si elle a son propre navigateur."""
+    exe = _app_browser()
+    if exe:
+        profile = etude.prefs_path().parent / "fenetre"
+        try:
+            profile.mkdir(parents=True, exist_ok=True)
+            return subprocess.Popen([exe, f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900",
+                              "--no-first-run", "--no-default-browser-check", "--disable-sync"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+    webbrowser.open(url)
+    return None
+
+
+def _tk_root():
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except (AttributeError, OSError):
+                pass
+        import tkinter as tk
+        root = tk.Tk()
+        root.withdraw()
+        return root
+    except Exception:  # noqa: BLE001 — sans tkinter, on saisit les chemins à la main
+        return None
+
+
+def _dialog(root, kind: str, initial: str) -> str:
+    from tkinter import filedialog
+    root.attributes("-topmost", True)
+    start = initial if initial and Path(initial).exists() else str(Path.home())
+    if kind == "etude":
+        r = filedialog.askopenfilename(parent=root, title="Ouvrir une étude", initialdir=start,
+                                       filetypes=[("Étude AccéléroAP", "*.sqlite")])
+    elif kind == "fiche":
+        r = filedialog.askopenfilename(parent=root, title="Fiche des participants", initialdir=start,
+                                       filetypes=[("Tableau", "*.csv *.xlsx *.xls")])
+    else:
+        r = filedialog.askdirectory(parent=root, title="Choisir un dossier", initialdir=start)
+    return r or ""
+
+
+def run_app(window: bool = True, on_ready=None, first_wait_s: float = 90.0) -> int:
+    """Lance le serveur et la fenêtre ; rend la main quand la fenêtre est fermée."""
+    srv, token, st = make_server()
+    threading.Thread(target=srv.serve_forever, daemon=True, name="serveur").start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/#jeton={token}"
+    root = _tk_root()
+    st.has_dialogs = root is not None
+    if on_ready:
+        on_ready(url, st)
+    proc = open_window(url) if window else None
+    began, seen = time.monotonic(), False
+    try:
+        while not st.force_stop:
+            if st.clients:
+                seen = True
+            elif not (st.job and st.job.running):
+                idle = time.monotonic() - (st.last_client if seen else began)
+                if idle > (5.0 if seen else first_wait_s):
+                    break
+            try:
+                kind, initial, box = st.dialogs.get(timeout=0.1)
+            except queue.Empty:
+                if root is not None:
+                    root.update()
+                continue
+            try:
+                box.put(_dialog(root, kind, initial))
+            except Exception:  # noqa: BLE001
+                box.put("")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        if st.force_stop and proc is not None:      # contrôle automatique : on referme la fenêtre
+            proc.terminate()
+        if root is not None:
+            root.destroy()
+    return 0

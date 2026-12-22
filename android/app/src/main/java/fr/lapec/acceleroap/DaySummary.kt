@@ -62,3 +62,33 @@ data class DaySummary(
         }
     }
 }
+
+/** Portion de la frise d'une journée : minutes consécutives de même niveau. */
+data class Segment(val startMin: Int, val minutes: Int, val level: Int)
+
+object DayStrip {
+    /** Niveau d'une minute : 0 sans bouger, 1 léger, 2 marche soutenue, 3 intense. */
+    fun level(r: MinuteRecord): Int {
+        val e = if (r.enmoMg.isNaN()) 0.0 else r.enmoMg
+        return when {
+            e >= Params.ENMO_VIGOROUS_MG -> 3
+            e >= Params.ENMO_MODERATE_MG || r.steps >= Params.CADENCE_MODERATE -> 2
+            e >= Params.ENMO_LIGHT_MG || r.steps >= Params.CADENCE_ACTIVE -> 1
+            else -> 0
+        }
+    }
+
+    /** Segments de la journée, en minutes depuis minuit ; les minutes peu renseignées sont omises. */
+    fun of(records: List<MinuteRecord>, zone: ZoneId = ZoneId.systemDefault()): List<Segment> {
+        val out = ArrayList<Segment>()
+        for (r in records.filter { it.n >= Params.FS * 30 }.distinctBy { it.startMs }.sortedBy { it.startMs }) {
+            val t = Instant.ofEpochMilli(r.startMs).atZone(zone)
+            val m = t.hour * 60 + t.minute
+            val l = level(r)
+            val last = out.lastOrNull()
+            if (last != null && last.level == l && last.startMin + last.minutes == m) out[out.size - 1] = last.copy(minutes = last.minutes + 1)
+            else out.add(Segment(m, 1, l))
+        }
+        return out
+    }
+}

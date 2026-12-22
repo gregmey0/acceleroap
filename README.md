@@ -4,253 +4,148 @@
 > `android/`, `analyse/`, `docs/`) et **ActiPoche Lab** (dossier [`actipoche/`](actipoche/README.md)).
 > Ils ne partagent aucun fichier : une modification de l'un ne change pas l'autre.
 
-Mesure de l'activité physique au travail avec l'accéléromètre du téléphone.
+Mesure de l'activité physique et de la sédentarité au travail avec l'accéléromètre du téléphone.
 
-* **`android/`** : l'appli Android. Elle enregistre le signal brut pendant la journée,
-  affiche quelques indicateurs au participant et exporte les données.
-* **`analyse/`** : l'outil d'analyse sur ordinateur (Python). Il lit les exports et calcule
-  les paramètres classiques de l'accélérométrie : ENMO, MAD, non-port, temps par intensité,
-  bouts, sédentarité, pas, cadence, intensity gradient, MX, posture et counts (facultatif).
-  Il produit des tableaux CSV et Excel ainsi qu'un rapport HTML par participant.
-* **`docs/`** : format des fichiers, dictionnaire des variables, références des seuils,
-  protocole de validation.
+* **L'appli Android** (`android/`) enregistre le signal pendant la journée et l'envoie.
+* **Le logiciel PC** (`analyse/`) réunit les journées, vérifie leur qualité, analyse, compare et
+  imprime les bilans. Il lit aussi les capteurs Axivity AX3 / AX6.
+* **`docs/`** : format des fichiers, variables, références, protocole de validation, publication.
 
-L'appli et l'outil utilisent **les mêmes algorithmes** (rééchantillonnage à 30 Hz, détection
-des pas, ENMO, MAD) : les chiffres vus par le participant correspondent à ceux de l'analyse.
-Un test automatique le vérifie (`analyse/tests`).
+![Vue d'ensemble de l'étude](docs/logiciel/vue_ensemble.png)
 
-## En bref : les étapes d'une étude
+## Les étapes d'une étude
 
-**Une fois, côté laboratoire**
-1. Sur cloud.univ-avignon.fr : créer un dossier `AcceleroAP_depot` et un lien de partage en
-   mode « Dépôt de fichiers » (avec mot de passe et date d'expiration).
-2. Créer un « mot de passe d'application » Nextcloud (Paramètres personnels > Sécurité) pour
-   l'outil d'analyse, et noter l'adresse WebDAV du dossier (Fichiers > Paramètres des
-   fichiers > WebDAV, + `/AcceleroAP_depot`).
-3. Sous Windows : télécharger **AcceleroAP-Analyse.exe** (page Releases) ; rien d'autre à
-   installer. Ailleurs : installer Python et l'outil (`pip install -r analyse/requirements.txt`),
-   puis écrire un fichier de paramètres (`python -m acceleroap config mon_etude.toml`) avec la
-   section `[nextcloud]` remplie.
+**Une fois**
+1. Sur Nextcloud, créez un dossier de dépôt et un lien de partage en mode « Dépôt de fichiers »,
+   avec mot de passe et date d'expiration.
+2. Téléchargez **AcceleroAP-Analyse.exe** (page *Releases*) et ouvrez-le. *Créer une étude*, puis
+   *Réglages* : adresse WebDAV du dossier et identifiant Nextcloud, ou un dossier de l'ordinateur.
+3. *Participants* : ajoutez-les. Chacun reçoit un code d'anonymat (3 lettres + 3 chiffres).
+4. *Préparer les téléphones* : collez le lien de dépôt, choisissez les réglages, imprimez les codes QR.
 
 **Pour chaque participant (5 minutes)**
-4. Installer l'APK, puis dans Réglages : identifiant, emplacement du téléphone, lien de
-   dépôt + mot de passe, **Tester l'envoi**. Dans l'onglet **Fiabilité** : contrôles,
-   réglages de la marque, puis **test de 30 min** à réussir avant la première journée
-   (voir le guide d'installation par marque).
 
-**Chaque jour de mesure (participant)**
-5. *Démarrer l'enregistrement* en arrivant ; arrêt automatique (ou bouton *Arrêter*).
-6. La journée part seule au laboratoire ; l'appli affiche « Journée envoyée au laboratoire ✓ ».
+5. Installez `AcceleroAP.apk` (page *Releases*), ouvrez l'appli, touchez *Scanner mon code*.
+   L'accueil guidé explique chaque autorisation, puis propose le test de fiabilité de 30 minutes.
 
-**Quand vous voulez (chercheur)**
-7. Dans AcceleroAP-Analyse.exe, *Lancer l'analyse* ; ou, en ligne de commande, une commande
-   récupère les nouvelles archives sur Nextcloud et met la base à jour :
-   ```bash
-   python -m acceleroap base -b etude/acceleroap_etude.sqlite -c mon_etude.toml
-   ```
-   Résultat : `acceleroap_etude.sqlite`, `acceleroap_etude.xlsx`, `rapports/` et une copie
-   locale des archives dans `archives_recues/`.
+**Chaque jour de mesure**
+
+6. Le participant touche *Démarrer la mesure* en arrivant. Elle s'arrête seule et la journée part.
+
+**Quand vous voulez**
+
+7. Dans le logiciel, *Actualiser les données*.
 
 ---
 
 ## 1. L'appli Android
 
-### Ce qu'elle fait
-
 | Onglet | Contenu |
 |---|---|
-| Aujourd'hui | bouton Démarrer/Arrêter ; pas (avec objectif), minutes actives, temps immobile, plus longue immobilité, pauses actives, pas par heure |
-| Historique | les jours enregistrés |
-| Export | état de chaque jour (envoyé, en attente), **Envoyer au laboratoire**, partage d'une archive .zip (courriel, Drive…), effacement des jours envoyés |
-| Fiabilité | contrôles automatiques (optimisation de batterie, économie d'énergie…), réglages propres à la marque du téléphone avec raccourcis, **test de fiabilité** de 10 ou 30 min |
-| Réglages | identifiant, emplacement du téléphone, objectif, arrêt automatique, **mode étude** (masque les résultats), rappel quotidien, **lien de dépôt du laboratoire** et test d'envoi, optimisation de batterie |
+| Aujourd'hui | démarrer, terminer ou reprendre la mesure ; frise de la journée ; pas et mouvements si l'étude les montre ; alerte si des mesures manquent |
+| Mes journées | état de chaque journée (envoyée, en attente, refusée, sur ce téléphone seulement), envoi, partage d'une archive, effacement |
+| Réglages | rappel, emplacement du téléphone, fiabilité, conseils, **espace investigateur** |
 
-Pendant l'enregistrement, un service au premier plan (type « santé ») lit l'accéléromètre
-à 50 Hz, même écran éteint, et affiche une notification permanente. Il écrit le signal brut,
-un fichier par heure, et calcule les minutes au fil de l'eau. Il note aussi le podomètre
-intégré du téléphone pour comparaison. L'enregistrement s'arrête seul après la durée choisie
-(11 h par défaut).
+L'**espace investigateur**, protégé par un code si vous en choisissez un, regroupe ce que le
+participant n'a pas à toucher : code d'anonymat, lien d'envoi et son test, mode étude, durée.
 
-### Installer l'appli
+Garanties sur les données :
+* une journée garde le code de la personne mesurée, même si le code de l'appli change ensuite ;
+* une journée ne peut être effacée que si le serveur a confirmé l'avoir reçue, ou si la personne a
+  confirmé qu'une archive partagée est bien arrivée ;
+* une mesure reprise après l'envoi remet la journée « à envoyer » ;
+* en mode étude, la frise montre seulement que la mesure fonctionne.
 
-**Option A : Android Studio.** Ouvrez le dossier `android/`, attendez la synchronisation
-Gradle, branchez le téléphone (débogage USB activé) et cliquez sur *Run*.
+Pendant la mesure, un service au premier plan (type « santé ») lit l'accéléromètre à 50 Hz, même
+écran éteint. Il écrit le signal brut, calcule les minutes au fil de l'eau et note le podomètre du
+téléphone pour comparaison. Les données restent dans `Android/data/fr.lapec.acceleroap/files/donnees`.
+Rien n'est transmis sans lien d'envoi réglé ou partage volontaire.
 
-**Option B : sans rien installer, avec GitHub.** Déposez ce dossier dans un dépôt GitHub.
-Le fichier `.github/workflows/android.yml` compile l'appli automatiquement. Dans l'onglet
-*Actions*, ouvrez la dernière exécution et téléchargez *AcceleroAP-apk*. Installez ensuite le
-fichier `app-debug.apk` sur le téléphone (il faut autoriser l'installation d'applications de
-cette source).
+Les algorithmes (30 Hz, pas, ENMO, MAD) sont les mêmes que ceux du logiciel : un test compare le
+vrai code Kotlin au code Python sur un même signal. Deux différences subsistent, sans effet sur
+l'analyse : l'appli ne corrige pas l'étalonnage du capteur (autocalibration) et compte le
+téléphone posé comme « sans bouger ». Ses chiffres sont donc indicatifs.
 
-### Consignes pour les participants
+Images de tous les écrans : [`docs/ecrans`](docs/ecrans).
 
-1. Dans *Réglages*, saisir l'identifiant, choisir l'emplacement du téléphone et retirer
-   AccéléroAP de l'optimisation de batterie.
-2. En arrivant au travail : *Démarrer l'enregistrement*. L'arrêt est automatique, ou se fait
-   avec *Arrêter*, ou depuis la notification.
-3. Garder le téléphone sur soi, de préférence dans la poche avant du pantalon.
-4. En fin d'étude : *Export*, puis envoyer l'archive au chercheur.
+## 2. Le logiciel PC
 
-Les données restent sur le téléphone, dans `Android/data/fr.lapec.acceleroap/files/donnees`
-(accessible en USB). Elles ne sont envoyées nulle part sans action du participant.
+### Installer
 
-### Centralisation des données (dépôt Nextcloud)
+Windows : **AcceleroAP-Analyse.exe**, rien d'autre. Au premier lancement, Windows peut afficher
+« Windows a protégé votre ordinateur » : *Informations complémentaires*, puis *Exécuter quand même*.
+La fenêtre utilise Edge ou Chrome, déjà présents ; tout reste sur l'ordinateur.
 
-1. Dans votre Nextcloud, créez un dossier (par exemple `AcceleroAP_depot`) et un lien de partage
-   en mode **« Dépôt de fichiers » / « File drop »**. Les participants pourront déposer des
-   fichiers sans voir le contenu du dossier. Un mot de passe et une date d'expiration sont
-   conseillés.
-2. Dans l'appli (Réglages > Envoi au laboratoire), collez ce lien et le mot de passe, puis
-   touchez **Tester l'envoi** : un petit fichier `test_connexion_….txt` doit apparaître dans le
-   dossier.
-3. À la fin de chaque enregistrement, l'appli envoie la journée
-   (`AcceleroAP_<participant>_<date>_<heure>.zip`). Sans réseau, elle réessaie seule. Le
-   participant voit « Journée envoyée au laboratoire ✓ ». Le bouton **Envoyer au laboratoire**
-   de l'onglet Export permet aussi de renvoyer des jours choisis.
-4. Mettez la base à jour depuis votre ordinateur : l'outil va chercher lui-même les nouvelles
-   archives sur Nextcloud (voir 2.).
-
----
-
-## 2. L'outil d'analyse
-
-### Sous Windows, sans rien installer (le plus simple)
-
-1. Page **Releases** du dépôt GitHub > « AccéléroAP – outil d'analyse pour Windows » >
-   télécharger **AcceleroAP-Analyse.exe**.
-2. Double-cliquer dessus. Au premier lancement, Windows peut afficher « Windows a protégé
-   votre ordinateur » : *Informations complémentaires* > *Exécuter quand même*. L'ouverture
-   prend 10 à 20 secondes.
-3. Dans la fenêtre :
-   * **1. Données** : le dossier qui contient les archives `.zip` (dossier Nextcloud
-     synchronisé, téléchargement…), ou directement le dépôt Nextcloud (adresse WebDAV +
-     identifiant ; le mot de passe d'application est demandé à chaque lancement) ;
-   * **2. Résultats** : le fichier de la base de l'étude (dans un dossier auquel vous seul avez
-     accès), ou un dossier pour une analyse ponctuelle ;
-   * **3. Paramètres** (facultatif) : un fichier de paramètres, ou *Créer un fichier de
-     paramètres…* pour en écrire un commenté à modifier.
-4. **Lancer l'analyse**. Les rapports (graphiques par participant et par jour) s'ouvrent dans
-   le navigateur ; les boutons du bas ouvrent le tableau Excel et le dossier des résultats.
-
-*Essai avec des données simulées* montre le résultat sans données réelles. La fenêtre fait
-exactement la même chose que les commandes ci-dessous (`base` et `analyser`).
-
-### Explorateur des données
-
-Chaque analyse produit aussi `explorateur.html`, à côté de la base (ou dans le dossier des
-résultats), ouvert automatiquement dans le navigateur. Il fonctionne hors ligne : aucune
-donnée ne quitte l'ordinateur.
-
-* **Filtres** : participants, groupes (si un fichier des participants est fourni), jours
-  valides, jours de la semaine, période, semaines d'étude.
-* **Répartition du temps** : camembert de la journée moyenne (assis, debout immobile,
-  léger, modéré, vigoureux, non porté, sans données), ou un camembert par participant ou par
-  jour ; en minutes ou en %.
-* **Journée** : un jour choisi, minute par minute : bande d'intensité, bande de posture,
-  ENMO avec les seuils, pas par minute ; survol pour le détail d'une minute. Un clic sur une
-  barre de *Variables* (par jour) ou une ligne du *Tableau* ouvre ce jour.
-* **Variables** : une variable par participant (moyenne de ses jours, IC 95 %) ou par jour,
-  avec n, moyenne, écart-type, IC 95 %, médiane, min, max.
-* **Comparaisons** : semaine / week-end (apparié, mêmes participants) ou groupes de
-  participants (Welch) ; différence avec IC 95 %, taille d'effet (dz ou g de Hedges) avec
-  IC 95 %, et p. Chaque participant compte une fois (moyenne de ses jours). Option
-  *toutes les variables* : un tableau des groupes sur l'ensemble des variables.
-* **Semaines** : évolution semaine par semaine, par groupe (moyenne et IC 95 %) ; entre une
-  semaine de référence et une semaine de comparaison : évolution dans chaque groupe (apparié),
-  différence des évolutions (Welch) et effet ajusté sur la référence (analyse de covariance),
-  le résultat principal d'un essai avant / après avec groupe témoin. Semaine 1 = les 7 jours
-  à partir de la date d'inclusion de la fiche (sinon du premier jour mesuré).
-* **Profil horaire** : pas, MVPA, sédentarité ou ENMO par heure.
-* **Tableau** : par jour, par participant ou par participant × semaine (format attendu par
-  R / Jamovi pour un modèle mixte), export CSV pour Excel.
-
-**Fiche des participants** : bouton *Ouvrir la fiche…* dans la fenêtre. Colonnes prévues :
-code d'anonymat (3 lettres + 3 chiffres, celui saisi dans l'appli), groupe, sexe, date de
-naissance, date d'inclusion, âge (calculé à la date d'inclusion), taille, poids, IMC (calculé),
-remarques, et des colonnes libres (*Ajouter une colonne…*). Chaque ligne enregistrée est
-écrite dans `participants.csv` à côté de la base (séparateur `;`, s'ouvre dans Excel). La
-fiche signale les codes présents dans les données mais absents de la fiche, et inversement.
-Dans l'explorateur, groupe, sexe et colonnes libres deviennent des filtres et des critères de
-comparaison ; âge, taille, poids et IMC des variables décrivant l'échantillon. La date de
-naissance et les remarques ne sont jamais copiées dans l'explorateur. La fiche contient des
-données personnelles : gardez-la avec la base, dans un dossier auquel vous seul avez accès.
-
-### Capteurs Axivity AX3 / AX6 (fichiers .cwa)
-
-L'outil lit aussi les enregistrements des capteurs de recherche Axivity, par exemple pour
-comparer le téléphone à un capteur de référence (voir `docs/protocole_validation.md`) :
-
-* placez les fichiers `.cwa` dans le dossier des archives (avec ou sans archives de
-  téléphones), ou dans le dépôt Nextcloud ;
-* **renommez chaque fichier avec le code du participant** (`89917_0000000000.cwa` →
-  `ABC123.cwa`) ; un nom laissé tel qu'OmGui l'a créé donne le code `AX3_<n° du capteur>` ;
-* indiquez dans la fenêtre où le capteur était porté (**hanche** ou **poignet**), ou dans
-  la section `[axivity]` du fichier de paramètres, ou avec `--axivity poignet`.
-
-Pour ces fichiers, la chaîne de calcul est la même que pour les téléphones (30 Hz,
-autocalibration, ENMO, MAD, non-port, pas, bouts, intensity gradient, MX), sauf trois
-points : le jeu de seuils ENMO suit l'emplacement déclaré (`hanche_hildebrand` ou
-`poignet_hildebrand` par défaut), la règle « téléphone posé » et la posture assis/debout
-sont désactivées. La colonne `appareil` indique l'origine de chaque journée. L'horloge du
-capteur (réglée par OmGui à l'heure de l'ordinateur, sans changement d'heure ensuite) est
-lue dans le fuseau `[axivity] fuseau`. La détection des pas a été réglée pour un téléphone
-en poche : elle reste plausible pour un capteur à la hanche, pas au poignet.
-
-### Installation avec Python (Windows, Mac, Linux)
-
-Python 3.10 ou plus récent :
+Mac, Linux, ou Windows avec Python 3.10 ou plus récent :
 
 ```bash
 cd analyse
 pip install -r requirements.txt
+python -m acceleroap interface
 ```
 
-### Essai sur des données simulées
+### Ce qu'il contient
 
-```bash
-python -m acceleroap simuler donnees_test --participants 2 --jours 3
-python -m acceleroap analyser donnees_test -s resultats_test
-```
+| Page | Pour quoi faire |
+|---|---|
+| Vue d'ensemble | dernière journée de chacun, points à vérifier, journée moyenne |
+| Participants | fiche (code, groupe, sexe, âge, IMC, colonnes libres), écrite dans `participants.csv` |
+| Suivi du recueil | calendrier des journées reçues, valides, incomplètes ou exclues ; réglages des téléphones |
+| Journée | intensité, posture, ENMO et pas minute par minute ; **exclusion** d'une journée avec un motif |
+| Description | répartition du temps, une variable par participant, profil horaire |
+| Groupes et évolution | groupes, semaine / week-end, avant / après, toutes les variables |
+| Téléphone et Axivity | biais et limites d'agrément, classement par minute, signaux superposés |
+| Bilan individuel | une page A4 par participant, à imprimer ou à enregistrer en PDF |
+| Tableau | valeurs par journée, participant ou participant × semaine ; export CSV |
+| Préparer les téléphones | codes QR de réglage |
+| Réglages | origine des données, règles d'analyse, autres études |
 
-Ouvrez ensuite `resultats_test/rapports/index.html`.
+Chaque figure s'exporte en PNG (300 ppp) ou en SVG. L'option *Ramener à 8 h de port* rend comparables
+des journées de durées différentes.
 
-### Base d'étude centralisée (recommandé)
+**Voir la démonstration** crée une étude simulée de 10 participants.
 
-**Récupération directe sur Nextcloud** (rien à synchroniser) :
+### Statistiques
 
-```bash
-python -m acceleroap base --nextcloud "https://cloud.univ-avignon.fr/remote.php/dav/files/IDENTIFIANT/AcceleroAP_depot" --utilisateur IDENTIFIANT --base "D:/Etude/acceleroap_etude.sqlite"
-```
+Chaque participant compte une fois (moyenne de ses journées). Les différences sont données avec leur
+IC 95 %, puis la taille d'effet et son IC, puis le p.
+* **Groupes** : Welch, g de Hedges. **Avant / après** : test apparié, dz. IC par la loi t non centrale.
+* **Essai avec groupe témoin** : analyse de covariance ajustée sur la semaine de référence.
+* **Toutes les variables** : p ajustés (Benjamini-Hochberg) ; analyse exploratoire.
+* **Accord** : Bland-Altman avec journées répétées par participant, IC des limites par la méthode MOVER.
 
-ou, plus court, avec la section `[nextcloud]` remplie dans le fichier de paramètres :
+Ces calculs sont vérifiés contre scipy et par simulation (`analyse/tests/test_statistiques.py`).
 
-```bash
-python -m acceleroap base -b "D:/Etude/acceleroap_etude.sqlite" -c mon_etude.toml
-```
+### Le dossier d'une étude
 
-Le mot de passe d'application est demandé à chaque lancement. Il n'est écrit nulle part,
-sauf si vous le placez vous-même dans la variable d'environnement `ACCELEROAP_MDP` (utile
-pour une mise à jour automatique planifiée chaque nuit avec le Planificateur de tâches de
-Windows ou cron). Les archives sont copiées dans `archives_recues/` à côté de la base : elles
-existent donc en double, sur Nextcloud et sur votre ordinateur.
+| Fichier | Contenu |
+|---|---|
+| `acceleroap_etude.sqlite` | la base : jours, minutes, profil horaire, qualité, exclusions, archives |
+| `acceleroap_etude.xlsx` | les mêmes tableaux et le dictionnaire des variables |
+| `explorateur.html` | la page de résultats, à consulter ou à transmettre sans rien installer |
+| `rapports/bilan_<code>.html` | un bilan par participant, avec ses seules données |
+| `participants.csv` | la fiche (données personnelles : à protéger) |
+| `etude.json`, `parametres.toml` | réglages de l'étude, jamais de mot de passe |
+| `archives_recues/` | copie des archives Nextcloud |
 
-**Avec un dossier déjà synchronisé** par le client Nextcloud :
+**La base ne perd pas de journée toute seule.** Si une archive n'est plus dans le dossier choisi, ses
+journées restent dans la base et le logiciel le signale. Une journée renvoyée remplace la précédente.
+Une base de la version 1 s'ouvre directement : elle est mise à niveau, puis recalculée.
 
-```bash
-python -m acceleroap base "chemin/vers/Nextcloud/AcceleroAP_depot" --base "D:/Etude/acceleroap_etude.sqlite"
-```
+Placez ce dossier hors du dossier de dépôt, là où vous seul avez accès.
 
-* Seuls les participants qui ont de **nouvelles archives** sont recalculés (quelques secondes
-  par jour de données). Relancez la commande quand vous voulez, par exemple chaque matin.
-* **Pas de doublons** : une ligne par participant et par jour. Si une journée est renvoyée, ou
-  si Nextcloud a renommé un renvoi en « … (2).zip », la journée est recalculée et remplacée.
-* Si vous modifiez le fichier de paramètres, toute la base est recalculée avec les nouveaux
-  paramètres. `--tout` force un recalcul complet.
-* À côté de la base sont produits `acceleroap_etude.xlsx` (feuilles jours, participants,
-  profil horaire, qualité, archives reçues, dictionnaire) et le dossier `rapports/`.
-* La base SQLite (tables `jours`, `minutes`, `profil_horaire`, `qualite`, `fichiers`) s'ouvre
-  dans R, Python, DB Browser for SQLite, ou s'importe dans Excel. Placez-la **hors** du dossier
-  de dépôt, dans un dossier auquel vous seul avez accès.
+### Capteurs Axivity AX3 / AX6 (.cwa)
+
+* Placez les fichiers `.cwa` avec les archives, renommés avec le code du participant
+  (`89917_0000000000.cwa` devient `ABC123.cwa`). Sans cela, le code sera `AX3_<n° du capteur>`.
+* Indiquez dans *Réglages* s'ils étaient portés à la hanche ou au poignet : les seuils en dépendent.
+* Le téléphone et le capteur d'une même personne sont **deux mesures séparées**. Elles sont comparées
+  sur les seules minutes portées sur les deux appareils. (La version 1.5 les mélangeait si les codes
+  étaient identiques : recalculez les études concernées.)
+* La règle « téléphone posé » et la posture sont désactivées pour ces capteurs. La détection des pas,
+  réglée pour un téléphone en poche, reste plausible à la hanche mais pas au poignet.
+* L'horloge du capteur ne suit pas les changements d'heure ; le logiciel en tient compte et signale un
+  décalage avec le téléphone.
 
 ### Plusieurs investigateurs
 
@@ -266,40 +161,24 @@ python -m acceleroap base "chemin/vers/Nextcloud/AcceleroAP_depot" --base "D:/Et
    même fichier de paramètres et la même version de l'outil, les résultats sont identiques.
    Ne faites pas écrire deux personnes dans une même base SQLite synchronisée par Nextcloud
    (copies en conflit, base abîmée). Pour partager les résultats, l'un met à jour la base et
-   dépose l'Excel, les rapports et l'explorateur dans un dossier partagé entre vous seuls.
+   dépose l'Excel, `explorateur.html` et les bilans dans un dossier partagé entre vous seuls.
 4. La fiche des participants (`participants.csv`) : une seule personne la modifie ; l'autre
-   en reçoit une copie (dossier partagé restreint), indiquée dans le champ *Participants*.
+   en reçoit une copie (dossier partagé restreint), indiquée dans *Réglages*.
 
 Chaque compte qui a accès au dépôt voit toutes les archives (données de santé) : listez les
 investigateurs ayant accès dans le protocole et le registre du DPO, et retirez le partage en
 fin d'étude.
 
-### Analyse ponctuelle d'un dossier d'exports
+### Ligne de commande
 
-1. Placez toutes les archives reçues (.zip) dans un dossier, par exemple `exports/`.
-   Plusieurs archives d'un même participant sont fusionnées.
-2. Facultatif : créez un fichier de paramètres et modifiez-le (seuils, période de travail,
-   règles de non-port, etc.). Il est commenté en français.
-   ```bash
-   python -m acceleroap config mon_etude.toml
-   ```
-3. Lancez :
-   ```bash
-   python -m acceleroap analyser exports -s resultats --config mon_etude.toml
-   ```
+```bash
+python -m acceleroap base --nextcloud "https://…/remote.php/dav/files/IDENTIFIANT/depot" --utilisateur IDENTIFIANT -b "D:/Etude/acceleroap_etude.sqlite"
+python -m acceleroap base "chemin/vers/archives" -b "D:/Etude/acceleroap_etude.sqlite" [-c parametres.toml] [--tout]
+python -m acceleroap analyser exports -s resultats        # analyse ponctuelle, tableaux CSV
+python -m acceleroap config parametres.toml               # tous les paramètres, commentés
+```
 
-### Ce qui est produit
-
-| Fichier | Contenu |
-|---|---|
-| `synthese_jours.csv` | une ligne par participant et par jour (≈ 60 variables) |
-| `synthese_participants.csv` | moyenne des jours valides par participant |
-| `profil_horaire.csv` | pas, ENMO, MVPA, sédentarité par heure |
-| `synthese.xlsx` | les trois tableaux, plus une feuille « dictionnaire » qui définit chaque variable |
-| `participants/<id>/minutes_<date>.csv` | données minute par minute (classe d'intensité, non-port, pas, posture…) |
-| `participants/<id>/qualite.json` | calibration, bruit du capteur, messages |
-| `rapports/` | rapport HTML par participant : tableau par jour, profil horaire, frise de chaque journée |
-| `parametres_utilises.json` | paramètres et version, pour la traçabilité |
+Le mot de passe d'application est demandé, ou lu dans la variable d'environnement `ACCELEROAP_MDP`.
 
 ### Étapes de l'analyse
 
@@ -325,36 +204,29 @@ dans `docs/dictionnaire_variables.md`.
 ### Tests
 
 ```bash
-cd analyse
-python -m pytest tests -q
+cd analyse && python -m pytest tests -q
+cd android && ./gradlew testDebugUnitTest
 ```
 
 ---
 
 ## 3. Limites à garder en tête
 
-* **Le téléphone doit être porté.** Posé sur une table, il ne mesure plus rien. Ces minutes
-  sont exclues (règle « téléphone posé »), ce qui réduit la durée de port. Elles ne doivent
-  pas être comptées comme sédentaires.
-* **Les seuils publiés viennent de capteurs de recherche** portés à la hanche ou au poignet,
-  pas d'un téléphone en poche. La détection des pas et la règle « téléphone posé » ont été
-  réglées sur des données simulées. Une validation est nécessaire avant l'étude : voir
-  `docs/protocole_validation.md`.
-* **Fabricants et batterie.** La plupart des marques mettent en pause ou ferment les applis en
-  arrière-plan malgré le service au premier plan (un Honor non réglé a perdu 58 % d'une
-  journée). D'où l'onglet Fiabilité (réglages + test), l'alarme de contrôle qui relance le
-  capteur ou l'enregistrement, et, dans l'analyse, les minutes sans données et les réglages
-  du téléphone notés dans chaque archive.
-* **Counts ActiGraph.** Ils dépendent du paquet `agcounts`, qui fonctionne avec Python ≤ 3.12
-  à ce jour. Cette partie n'a pas pu être testée.
-
-* **Sécurité du dépôt.** Les archives sont envoyées en HTTPS vers votre Nextcloud et ne
-  contiennent que l'identifiant du participant (pas de nom). Le mot de passe du lien de dépôt
-  est conservé en clair dans les réglages de l'appli : utilisez un mot de passe propre à
-  l'étude, et faites valider le circuit par votre DPO.
+* **Le téléphone doit être porté.** Posé, il ne mesure rien : ces minutes sont exclues, pas comptées
+  comme sédentaires.
+* **Les seuils publiés viennent de capteurs de recherche** à la hanche ou au poignet, pas d'un téléphone
+  en poche. La détection des pas et la règle « téléphone posé » ont été réglées sur des données
+  simulées. Une validation est nécessaire avant l'étude : `docs/protocole_validation.md`, page
+  *Téléphone et Axivity*.
+* **Fabricants et batterie.** La plupart des marques ferment les applis en arrière-plan (un Honor non
+  réglé a perdu 58 % d'une journée). D'où les réglages guidés, le test et l'alarme de contrôle.
+* **Counts ActiGraph** : dépendent du paquet facultatif `agcounts` ; cette partie n'a pas été testée.
+* **Sécurité.** Les archives partent en HTTPS et ne contiennent que le code du participant. Le mot de
+  passe du lien de dépôt est dans le code QR et en clair dans les réglages de l'appli : utilisez-en un
+  propre à l'étude, et faites valider le circuit par votre DPO. Avant une étude, signez l'appli avec
+  votre propre clé : [`docs/publication.md`](docs/publication.md).
 
 ## 4. Suite prévue
 
-* Appli iPhone : enregistrement par `CMSensorRecorder` (jusqu'à 12 h, récupération en fin
-  de journée), avec le même format d'export (`docs/format_export.md`) et les mêmes calculs.
+* Appli iPhone : enregistrement par `CMSensorRecorder`, même format d'export et mêmes calculs.
 * Ajustement des paramètres propres au téléphone après la validation.

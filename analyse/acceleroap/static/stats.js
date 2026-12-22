@@ -1,6 +1,8 @@
-/* Statistiques de l'explorateur AccéléroAP (sans dépendance).
- * Moyenne, écart-type, IC 95 % (loi de Student), test de Welch, test apparié,
- * g de Hedges et dz avec IC approchés. Vérifiées contre scipy (tests/test_explorateur.py). */
+/* Statistiques d'AccéléroAP (sans dépendance).
+ * Moyenne, écart-type, IC 95 % (loi de Student), test de Welch, test apparié, g de Hedges et dz
+ * avec IC par la loi t non centrale, analyse de covariance, correction de Benjamini-Hochberg,
+ * Bland-Altman avec mesures répétées (IC des limites : méthode MOVER, Zou 2013), kappa.
+ * Vérifiées contre scipy et par simulation (tests/test_statistiques.py). */
 var Stats = (function () {
   "use strict";
 
@@ -61,6 +63,56 @@ var Stats = (function () {
     return (lo + hi) / 2;
   }
 
+  // gamma incomplète régularisée P(a, x), puis lois normale et du khi-deux
+  function gammap(a, x) {
+    if (x <= 0) return 0;
+    var g = lgamma(a), i;
+    if (x < a + 1) {
+      var ap = a, sum = 1 / a, del = sum;
+      for (i = 0; i < 1000; i++) { ap++; del *= x / ap; sum += del; if (Math.abs(del) < Math.abs(sum) * 1e-15) break; }
+      return sum * Math.exp(-x + a * Math.log(x) - g);
+    }
+    var b = x + 1 - a, c = 1e300, d = 1 / b, h = d;
+    for (i = 1; i < 1000; i++) {
+      var an = -i * (i - a); b += 2; d = an * d + b; if (Math.abs(d) < 1e-300) d = 1e-300;
+      c = b + an / c; if (Math.abs(c) < 1e-300) c = 1e-300; d = 1 / d; var e = d * c; h *= e; if (Math.abs(e - 1) < 1e-15) break;
+    }
+    return 1 - Math.exp(-x + a * Math.log(x) - g) * h;
+  }
+  function ncdf(z) { var p = 0.5 * gammap(0.5, z * z / 2); return z >= 0 ? 0.5 + p : 0.5 - p; }
+  function chi2q(p, df) {
+    var lo = 0, hi = df + 40 * Math.sqrt(2 * df) + 40;
+    for (var i = 0; i < 200; i++) { var mid = (lo + hi) / 2; if (gammap(df / 2, mid / 2) < p) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+  }
+  // fonction de répartition de la loi t non centrale (Lenth 1989, AS 243)
+  function nctcdf(t, df, nc) {
+    if (t < 0) return 1 - nctcdf(-t, df, -nc);
+    var x = t * t / (t * t + df), L = nc * nc / 2, s = 0;
+    if (x > 0) {
+      var j0 = Math.floor(L), side = function (from, stepj) {
+        for (var j = from; j >= 0 && j < from + 5000; j += stepj) {
+          var lp = -L + (L > 0 ? j * Math.log(L) : (j ? -Infinity : 0));
+          var a = Math.exp(lp - lgamma(j + 1)) * ibeta(x, j + 0.5, df / 2);
+          var b = nc / Math.SQRT2 * Math.exp(lp - lgamma(j + 1.5)) * ibeta(x, j + 1, df / 2);
+          s += (a + b) / 2;
+          if (Math.abs(j - j0) > 3 && Math.abs(a) + Math.abs(b) < 1e-14) break;
+        }
+      };
+      side(j0, 1); if (j0 > 0) side(j0 - 1, -1);
+    }
+    return Math.min(1, Math.max(0, ncdf(-nc) + s));
+  }
+  // IC du paramètre de non-centralité pour un t observé
+  function ncCI(t, df) {
+    var w = 12 + Math.abs(t) * 1.5, find = function (p) {
+      var lo = t - w, hi = t + w;
+      for (var i = 0; i < 80; i++) { var mid = (lo + hi) / 2; if (nctcdf(t, df, mid) > p) lo = mid; else hi = mid; }
+      return (lo + hi) / 2;
+    };
+    return [find(0.975), find(0.025)];
+  }
+
   function describe(xs) {
     xs = clean(xs); var n = xs.length, m = mean(xs), s = sd(xs), se = s / Math.sqrt(n);
     var h = n > 1 ? tq(0.975, n - 1) * se : NaN;
@@ -78,9 +130,9 @@ var Stats = (function () {
     var t = diff / se, h = tq(0.975, df) * se;
     var sp = Math.sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2));
     var d = diff / sp, J = 1 - 3 / (4 * (n1 + n2) - 9), g = J * d;
-    var seg = Math.sqrt((n1 + n2) / (n1 * n2) + g * g / (2 * (n1 + n2)));
+    var k = Math.sqrt(n1 * n2 / (n1 + n2)), ci = sp > 0 ? ncCI(d * k, n1 + n2 - 2) : [NaN, NaN];
     return { n1: n1, n2: n2, m1: m1, m2: m2, diff: diff, lo: diff - h, hi: diff + h, t: t, df: df,
-      p: tp2(t, df), g: g, glo: g - 1.96 * seg, ghi: g + 1.96 * seg };
+      p: tp2(t, df), g: g, glo: J * ci[0] / k, ghi: J * ci[1] / k };
   }
 
   // comparaison appariée (mêmes participants) + dz
@@ -89,9 +141,9 @@ var Stats = (function () {
     for (var i = 0; i < a.length; i++) if (isFinite(a[i]) && isFinite(b[i]) && a[i] !== null && b[i] !== null) d.push(a[i] - b[i]);
     var n = d.length; if (n < 2) return null;
     var m = mean(d), s = sd(d), se = s / Math.sqrt(n), df = n - 1, t = m / se, h = tq(0.975, df) * se;
-    var dz = m / s, sez = Math.sqrt(1 / n + dz * dz / (2 * n));
+    var dz = m / s, ci = s > 0 ? ncCI(t, df) : [NaN, NaN];
     return { n: n, diff: m, lo: m - h, hi: m + h, t: t, df: df, p: tp2(t, df), dz: dz,
-      dzlo: dz - 1.96 * sez, dzhi: dz + 1.96 * sez };
+      dzlo: ci[0] / Math.sqrt(n), dzhi: ci[1] / Math.sqrt(n) };
   }
 
   // analyse de covariance : y = b0 + b1·groupe (0/1) + b2·référence ; effet ajusté = b1
@@ -119,7 +171,57 @@ var Stats = (function () {
     return { n: n, diff: beta[1], lo: beta[1] - h, hi: beta[1] + h, t: t, df: df, p: tp2(t, df), slope: beta[2] };
   }
 
-  return { mean: mean, sd: sd, median: median, tcdf: tcdf, tp2: tp2, tq: tq,
+  // Benjamini-Hochberg : p ajustés pour le taux de fausses découvertes
+  function bh(ps) {
+    var idx = ps.map(function (p, i) { return i; }).filter(function (i) { return isFinite(ps[i]); });
+    idx.sort(function (a, b) { return ps[b] - ps[a]; });
+    var out = ps.map(function () { return NaN; }), m = idx.length, min = 1;
+    idx.forEach(function (i, r) { min = Math.min(min, ps[i] * m / (m - r)); out[i] = min; });
+    return out;
+  }
+
+  /* Bland-Altman. rows : [{ p: participant, d: téléphone − référence, m: moyenne des deux }].
+   * Plusieurs journées par participant : variance entre participants + variance dans les
+   * participants (Bland & Altman 2007) ; IC des limites par la méthode MOVER (Zou 2013). */
+  function blandAltman(rows) {
+    var by = {}, order = [];
+    rows.forEach(function (r) { if (!isFinite(r.d) || !isFinite(r.m)) return; if (!by[r.p]) { by[r.p] = []; order.push(r.p); } by[r.p].push(r); });
+    var n = order.length, N = 0, invm = 0, ssw = 0, means = [];
+    order.forEach(function (p) {
+      var ds = by[p].map(function (r) { return r.d; }), mu = mean(ds); means.push(mu); N += ds.length; invm += 1 / ds.length;
+      ds.forEach(function (d) { ssw += (d - mu) * (d - mu); });
+    });
+    if (n < 3) return { n: n, N: N, bias: n ? mean(means) : NaN };
+    var mh = n / invm, vb = Math.pow(sd(means), 2), dfw = N - n, vw = dfw > 0 ? ssw / dfw : 0, c = 1 - 1 / mh;
+    var vt = vb + c * vw, st = Math.sqrt(vt), bias = mean(means), z = 1.959963984540054;
+    var h = tq(0.975, n - 1) * Math.sqrt(vb / n);
+    var b1 = vb * (1 - (n - 1) / chi2q(0.975, n - 1)), b2 = vb * ((n - 1) / chi2q(0.025, n - 1) - 1);
+    var w1 = 0, w2 = 0;
+    if (dfw > 0 && c > 0) { w1 = c * vw * (1 - dfw / chi2q(0.975, dfw)); w2 = c * vw * (dfw / chi2q(0.025, dfw) - 1); }
+    var l = Math.max(0, vt - Math.sqrt(b1 * b1 + w1 * w1)), u = vt + Math.sqrt(b2 * b2 + w2 * w2);
+    var se2 = z * z * vb / n, inner = Math.sqrt(se2 + z * z * Math.pow(st - Math.sqrt(l), 2)), outer = Math.sqrt(se2 + z * z * Math.pow(Math.sqrt(u) - st, 2));
+    // biais proportionnel : pente de l'écart selon la moyenne, une valeur par participant
+    var xs = order.map(function (p) { return mean(by[p].map(function (r) { return r.m; })); }), slope = null;
+    if (n >= 4 && sd(xs) > 0) {
+      var mx = mean(xs), sxx = 0, sxy = 0; xs.forEach(function (x, i) { sxx += (x - mx) * (x - mx); sxy += (x - mx) * (means[i] - bias); });
+      var b = sxy / sxx, sse = 0; xs.forEach(function (x, i) { var e = means[i] - bias - b * (x - mx); sse += e * e; });
+      var sb = Math.sqrt(sse / (n - 2) / sxx), hb = tq(0.975, n - 2) * sb; slope = { b: b, lo: b - hb, hi: b + hb, p: tp2(b / sb, n - 2) };
+    }
+    return { n: n, N: N, bias: bias, blo: bias - h, bhi: bias + h, sd: st,
+      lower: bias - z * st, llo: bias - z * st - outer, lhi: bias - z * st + inner,
+      upper: bias + z * st, ulo: bias + z * st - inner, uhi: bias + z * st + outer, slope: slope };
+  }
+
+  // accord de classement : part de minutes identiques et kappa de Cohen (lignes = référence)
+  function kappa(tab) {
+    var N = 0, po = 0, r = tab.map(function () { return 0; }), c = r.slice();
+    tab.forEach(function (row, i) { row.forEach(function (v, j) { N += v; r[i] += v; c[j] += v; if (i === j) po += v; }); });
+    if (!N) return { n: 0, po: NaN, k: NaN };
+    var pe = 0; r.forEach(function (x, i) { pe += x * c[i] / (N * N); }); po /= N;
+    return { n: N, po: po, k: pe < 1 ? (po - pe) / (1 - pe) : NaN };
+  }
+
+  return { ncdf: ncdf, chi2q: chi2q, nctcdf: nctcdf, bh: bh, blandAltman: blandAltman, kappa: kappa, mean: mean, sd: sd, median: median, tcdf: tcdf, tp2: tp2, tq: tq,
     describe: describe, welch: welch, paired: paired, ancova: ancova };
 })();
 if (typeof module !== "undefined") module.exports = Stats;

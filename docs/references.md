@@ -13,6 +13,8 @@
 | Métriques MX (M120…M2) | | Rowlands et al. 2019, Sports Med Open. https://doi.org/10.1186/s40798-019-0225-9 |
 | Counts, axe vertical | sédentaire < 100 ; modéré ≥ 2020 ; vigoureux ≥ 5999 counts/min | Troiano et al. 2008, Med Sci Sports Exerc. https://doi.org/10.1249/mss.0b013e31815a51b3 |
 | Counts, vecteur 3 axes (VM3) | modéré 2690–6166 ; vigoureux ≥ 6167 ; très vigoureux ≥ 9643 counts/min | Sasaki et al. 2011, J Sci Med Sport. https://doi.org/10.1016/j.jsams.2011.04.003 |
+| Accord avec mesures répétées | limites = biais ± 1,96 × écart-type total (entre et dans les participants) | Bland & Altman 2007, J Biopharm Stat. https://doi.org/10.1080/10543400701329422 |
+| IC des limites d'agrément | méthode MOVER, valeur vraie changeante | Zou 2013, Stat Methods Med Res. https://doi.org/10.1177/0962280211402548 |
 
 Remarques :
 

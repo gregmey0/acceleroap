@@ -100,7 +100,7 @@ def test_full_pipeline(sim, tmp_path):
     assert abs(days["temps_mvpa_min"].iloc[0] - walk_min) <= 3
     assert days["duree_telephone_pose_min"].iloc[0] >= 70  # 80 min posé sur le bureau
     for f in ("synthese_jours.csv", "synthese_participants.csv", "profil_horaire.csv",
-              "synthese.xlsx", "rapports/index.html"):
+              "synthese.xlsx", "explorateur.html", "rapports/index.html", "rapports/bilan_P01.html"):
         assert (tmp_path / "res" / f).exists()
 
 

@@ -67,8 +67,8 @@ object Uploader {
 
     private fun classify(code: Int): UploadOutcome = when {
         code == -1 -> UploadOutcome.Transient("pas de connexion au serveur")
-        code == 401 || code == 403 -> UploadOutcome.Fatal("accès refusé : vérifiez le mot de passe et que le lien autorise le dépôt")
-        code == 404 -> UploadOutcome.Fatal("lien de dépôt introuvable (expiré ou supprimé ?)")
+        code == 401 || code == 403 -> UploadOutcome.Fatal("le serveur refuse le dépôt (mot de passe du lien changé, ou dépôt non autorisé)")
+        code == 404 -> UploadOutcome.Fatal("le lien d'envoi n'existe plus (expiré ou supprimé)")
         code == 413 -> UploadOutcome.Fatal("fichier refusé par le serveur (trop volumineux)")
         code == 507 -> UploadOutcome.Fatal("espace de stockage plein")
         code >= 500 -> UploadOutcome.Transient("erreur du serveur ($code)")
@@ -126,6 +126,18 @@ object UploadQueue {
         val prefs = Prefs(context)
         if (Uploader.parseShare(prefs.dropUrl) == null || days.isEmpty()) return
         prefs.pendingDays = prefs.pendingDays + days
+        prefs.uploadRefused = false
+        launch(context, prefs, ExistingWorkPolicy.APPEND_OR_REPLACE)
+    }
+
+    /** À l'ouverture de l'appli : relance un envoi resté en attente (sauf refus du serveur). */
+    fun resume(context: Context) {
+        val prefs = Prefs(context)
+        if (prefs.pendingDays.isEmpty() || prefs.uploadRefused || Uploader.parseShare(prefs.dropUrl) == null) return
+        launch(context, prefs, ExistingWorkPolicy.KEEP)
+    }
+
+    private fun launch(context: Context, prefs: Prefs, policy: ExistingWorkPolicy) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (prefs.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
@@ -133,7 +145,7 @@ object UploadQueue {
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK, policy, request)
     }
 
     /** Après un enregistrement : jours couverts par la session. */
@@ -168,7 +180,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(
                 Instant.now().atZone(ZoneId.systemDefault()))
-            val name = "AcceleroAP_${Uploader.safeId(prefs.participant)}_${date}_$stamp.zip"
+            val name = "AcceleroAP_${Uploader.safeId(storage.dayParticipant(date) ?: prefs.participant)}_${date}_$stamp.zip"
+            // ce qui sera écrit après cet instant n'est pas dans l'archive
+            val preparedAt = System.currentTimeMillis()
             val file = File(dir, name)
             val outcome = try {
                 storage.buildZip(prefs, listOf(date), sensor, file)
@@ -180,11 +194,13 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             when (outcome) {
                 is UploadOutcome.Ok -> {
-                    prefs.markSent(date, System.currentTimeMillis())
+                    prefs.markSent(date, preparedAt)
                     prefs.lastUploadError = ""
+                    prefs.uploadRefused = false
                 }
                 is UploadOutcome.Fatal -> {
                     prefs.lastUploadError = outcome.message
+                    prefs.uploadRefused = true
                     return@withContext Result.failure()
                 }
                 is UploadOutcome.Transient -> {

@@ -104,10 +104,20 @@ class ExportData:
     meta: dict
     days: dict[str, DayData]
     sources: list[str]
+    messages: list[str] = field(default_factory=list)
 
     @property
     def participant(self) -> str:
         return str(self.meta.get("participant") or "inconnu")
+
+    @property
+    def source(self) -> str:
+        """Origine du signal : « telephone » (appli) ou « axivity » (capteur .cwa)."""
+        return source_of(self.meta)
+
+
+def source_of(meta: dict) -> str:
+    return "axivity" if meta.get("source") == "axivity" else "telephone"
 
 
 # --------------------------------------------------------------------------- parsing
@@ -207,11 +217,12 @@ def read_export(path: str | Path, cfg: dict | None = None) -> list[ExportData]:
         src.close()
 
 
-def peek_export(path: str | Path, cfg: dict | None = None) -> list[tuple[str, list[str]]]:
-    """Lecture rapide d'un export (sans le signal) : [(participant, [dates])]."""
+def peek_export(path: str | Path, cfg: dict | None = None) -> list[tuple[str, str, list[str]]]:
+    """Lecture rapide d'un export (sans le signal) : [(participant, source, [dates])]."""
     if is_cwa(path):
         from .axivity import peek_cwa
-        return [peek_cwa(path, _axivity_tz(cfg))]
+        pid, dates = peek_cwa(path, _axivity_tz(cfg))
+        return [(pid, "axivity", dates)]
     src = _Source(Path(path))
     try:
         out = []
@@ -229,7 +240,7 @@ def peek_export(path: str | Path, cfg: dict | None = None) -> list[tuple[str, li
                     continue
                 if len(rel.parts) == 2 and DATE_RE.match(rel.parts[0]):
                     dates.add(rel.parts[0])
-            out.append((str(meta.get("participant") or "inconnu"), sorted(dates)))
+            out.append((str(meta.get("participant") or "inconnu"), source_of(meta), sorted(dates)))
         return out
     finally:
         src.close()
@@ -249,16 +260,34 @@ def find_exports(folder: str | Path) -> list[Path]:
     return found
 
 
-def merge_exports(exports: list[ExportData]) -> dict[str, ExportData]:
-    """Regroupe les exports par participant (plusieurs exports successifs possibles)."""
-    merged: dict[str, ExportData] = {}
+def _device(meta: dict) -> str:
+    return f"{meta.get('fabricant', '')} {meta.get('modele', '')}".strip()
+
+
+def merge_exports(exports: list[ExportData]) -> dict[tuple[str, str], ExportData]:
+    """Regroupe les exports par (participant, source).
+
+    Un participant peut avoir un téléphone ET un capteur Axivity portant le même code : ce
+    sont deux mesures distinctes, jamais fusionnées. Les exports successifs d'un même
+    appareil sont réunis. Si deux appareils différents ont mesuré le même jour sous le même
+    code (deux téléphones, deux capteurs), seul le premier est gardé pour ce jour et un
+    message le signale : mélanger deux signaux donnerait un résultat faux.
+    """
+    merged: dict[tuple[str, str], ExportData] = {}
+    owner: dict[tuple[str, str, str], str] = {}
     for exp in exports:
-        pid = exp.participant
-        if pid not in merged:
-            merged[pid] = ExportData(meta=dict(exp.meta), days={}, sources=[])
-        tgt = merged[pid]
+        key = (exp.participant, exp.source)
+        if key not in merged:
+            merged[key] = ExportData(meta=dict(exp.meta), days={}, sources=[])
+        tgt = merged[key]
         tgt.sources.extend(exp.sources)
+        dev = _device(exp.meta)
         for date, day in exp.days.items():
+            first = owner.setdefault((*key, date), dev)
+            if first != dev:
+                tgt.messages.append(f"{date} : deux appareils différents sous le même code ({first} et {dev}) ; "
+                                    f"seules les données de {first} sont utilisées")
+                continue
             d = tgt.days.setdefault(date, DayData(date=date))
             d.raw.extend(day.raw)
             d.sessions.extend(day.sessions)

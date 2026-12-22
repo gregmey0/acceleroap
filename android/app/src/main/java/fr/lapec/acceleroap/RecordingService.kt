@@ -59,6 +59,7 @@ class RecordingService : Service(), SensorEventListener {
     private var wakeLock: PowerManager.WakeLock? = null
     @Volatile private var running = false
     private var testMode = false
+    private var participant = ""
     private var resumedSession = false
     private var sessionStart = 0L
     private var clockOffset = 0L
@@ -145,6 +146,9 @@ class RecordingService : Service(), SensorEventListener {
         }
         testMode = isTest
         resumedSession = resumed
+        // code de la personne mesurée : fixé au début, gardé en cas de reprise
+        participant = storage.dayParticipant(storage.dateOf(prefs.recordingSince.takeIf { it > 0 } ?: now, zone))
+            ?.takeIf { resumed } ?: prefs.participant
         try {
             ServiceCompat.startForeground(this, NOTIF_ID, buildNotification(prefs.recordingSince, isTest), type)
         } catch (e: Exception) {
@@ -199,6 +203,7 @@ class RecordingService : Service(), SensorEventListener {
                 { det.reset() })
             // minutes déjà enregistrées aujourd'hui
             val today = storage.dateOf(now, zone)
+            storage.bindDay(today, participant)
             LiveState.todayDate.value = today
             LiveState.today.value = storage.readEpochs(today)
         } else {
@@ -252,6 +257,7 @@ class RecordingService : Service(), SensorEventListener {
         if (testMode) return
         val now = endMs ?: System.currentTimeMillis()
         val extra = JSONObject().apply {
+            put("participant", participant)
             put("reprise_apres_fermeture", resumedSession)
             startStatus?.let { put("etat_telephone", it) }
             coverage?.let { put("fiabilite", it.json(now)) }
@@ -310,6 +316,7 @@ class RecordingService : Service(), SensorEventListener {
         storage.appendEpoch(r, zone)
         val date = storage.dateOf(r.startMs, zone)
         if (date != LiveState.todayDate.value) {
+            storage.bindDay(date, participant)     // enregistrement qui passe minuit
             LiveState.todayDate.value = date
             LiveState.today.value = listOf(r)
         } else {
@@ -477,6 +484,7 @@ class RecordingService : Service(), SensorEventListener {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (test) "Test de fiabilité en cours" else "Enregistrement de l'activité en cours")
             .setContentText(if (test) "Téléphone en poche, écran éteint, sans y toucher." else "Gardez le téléphone sur vous.")
+            .setColor(0xFF0B6470.toInt())
             .setWhen(since)
             .setUsesChronometer(true)
             .setOngoing(true)
@@ -499,6 +507,16 @@ class RecordingService : Service(), SensorEventListener {
         const val CHECK_MS = 30_000L
         const val STALL_MS = 60_000L
         const val SESSION_WRITE_MS = 5 * 60_000L
+
+        /** Raison de ne pas démarrer, à montrer à la personne ; null si tout est prêt. */
+        fun blocker(prefs: Prefs, storage: Storage): String? {
+            if (!StudyCode.PARTICIPANT.matches(prefs.participant))
+                return "Le code d'anonymat doit comporter 3 lettres puis 3 chiffres. Scannez votre code ou saisissez-le dans Réglages."
+            val owner = storage.dayParticipant(storage.dateOf(System.currentTimeMillis()))
+            if (owner != null && owner != prefs.participant)
+                return "Une mesure a déjà été faite aujourd'hui sur ce téléphone pour $owner. Le code ${prefs.participant} pourra être utilisé demain."
+            return null
+        }
 
         fun start(ctx: Context) {
             ContextCompat.startForegroundService(ctx,
