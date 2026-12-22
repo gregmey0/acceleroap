@@ -8,7 +8,7 @@ Mesure de l'activité physique et de la sédentarité au travail avec l'accélé
 
 * **L'appli Android** (`android/`) enregistre le signal pendant la journée et l'envoie.
 * **Le logiciel PC** (`analyse/`) réunit les journées, vérifie leur qualité, analyse, compare et
-  imprime les bilans. Il lit aussi les capteurs Axivity AX3 / AX6.
+  imprime les bilans. Il peut confronter le téléphone à un capteur Axivity ou ActiGraph.
 * **`docs/`** : format des fichiers, variables, références, protocole de validation, publication.
 
 ![Vue d'ensemble de l'étude](docs/logiciel/vue_ensemble.png)
@@ -94,7 +94,8 @@ python -m acceleroap interface
 | Journée | intensité, posture, ENMO et pas minute par minute ; **exclusion** d'une journée avec un motif |
 | Description | répartition du temps, une variable par participant, profil horaire |
 | Groupes et évolution | groupes, semaine / week-end, avant / après, toutes les variables |
-| Téléphone et Axivity | biais et limites d'agrément, classement par minute, signaux superposés |
+| Analyse comparative | étude « Validation du logiciel » : ajouter les fichiers d'un capteur à un participant, puis comparer |
+| Analyse poussée | toutes les variables, sensibilité à la durée de port, modèle mixte, classes apprises, autre référence |
 | Bilan individuel | une page A4 par participant, à imprimer ou à enregistrer en PDF |
 | Tableau | valeurs par journée, participant ou participant × semaine ; export CSV |
 | Préparer les téléphones | codes QR de réglage |
@@ -112,7 +113,9 @@ IC 95 %, puis la taille d'effet et son IC, puis le p.
 * **Groupes** : Welch, g de Hedges. **Avant / après** : test apparié, dz. IC par la loi t non centrale.
 * **Essai avec groupe témoin** : analyse de covariance ajustée sur la semaine de référence.
 * **Toutes les variables** : p ajustés (Benjamini-Hochberg) ; analyse exploratoire.
-* **Accord** : Bland-Altman avec journées répétées par participant, IC des limites par la méthode MOVER.
+* **Accord** : Bland-Altman avec journées répétées par participant, IC des limites par la méthode MOVER ;
+  ICC(A,1) et son IC, erreur absolue moyenne, kappa par minute.
+* **Modèle mixte** : groupe, semaine et interaction, ordonnée aléatoire par participant, REML.
 
 Ces calculs sont vérifiés contre scipy et par simulation (`analyse/tests/test_statistiques.py`).
 
@@ -120,32 +123,48 @@ Ces calculs sont vérifiés contre scipy et par simulation (`analyse/tests/test_
 
 | Fichier | Contenu |
 |---|---|
-| `acceleroap_etude.sqlite` | la base : jours, minutes, profil horaire, qualité, exclusions, archives |
+| `acceleroap_etude.sqlite` | la base : jours, minutes, profil horaire, qualité, exclusions, archives, capteurs appariés |
 | `acceleroap_etude.xlsx` | les mêmes tableaux et le dictionnaire des variables |
 | `explorateur.html` | la page de résultats, à consulter ou à transmettre sans rien installer |
 | `rapports/bilan_<code>.html` | un bilan par participant, avec ses seules données |
 | `participants.csv` | la fiche (données personnelles : à protéger) |
 | `etude.json`, `parametres.toml` | réglages de l'étude, jamais de mot de passe |
 | `archives_recues/` | copie des archives Nextcloud |
+| `classes_apprises/` | grilles d'annotation et résultats de l'apprentissage, si vous l'utilisez |
 
 **La base ne perd pas de journée toute seule.** Si une archive n'est plus dans le dossier choisi, ses
 journées restent dans la base et le logiciel le signale. Une journée renvoyée remplace la précédente.
-Une base de la version 1 s'ouvre directement : elle est mise à niveau, puis recalculée.
+Une base de la version 1 s'ouvre directement : elle est copiée, mise à niveau, puis recalculée.
 
 Placez ce dossier hors du dossier de dépôt, là où vous seul avez accès.
 
-### Capteurs Axivity AX3 / AX6 (.cwa)
+### Comparer le téléphone à un capteur
 
-* Placez les fichiers `.cwa` avec les archives, renommés avec le code du participant
-  (`89917_0000000000.cwa` devient `ABC123.cwa`). Sans cela, le code sera `AX3_<n° du capteur>`.
-* Indiquez dans *Réglages* s'ils étaient portés à la hanche ou au poignet : les seuils en dépendent.
-* Le téléphone et le capteur d'une même personne sont **deux mesures séparées**. Elles sont comparées
-  sur les seules minutes portées sur les deux appareils. (La version 1.5 les mélangeait si les codes
-  étaient identiques : recalculez les études concernées.)
+L'étude ne lit que les archives des téléphones. Un fichier de capteur placé dans le même dossier est
+laissé de côté. Pour comparer :
+
+1. page *Analyse comparative*, **Apparier un participant** ;
+2. choisissez un participant déjà mesuré par son téléphone, puis le ou les fichiers du capteur :
+   Axivity AX3 / AX6 (`.cwa`) ou ActiGraph (`.gt3x`), quel que soit leur nom ;
+3. indiquez s'il était porté à la hanche ou au poignet : les seuils d'intensité en dépendent.
+
+Dès **2 minutes communes**, la journée est comparée et le participant entre dans l'étude « Validation
+du logiciel ». Les autres pages de résultats ne changent pas.
+
+| Temps comparé | Minutes retenues |
+|---|---|
+| **Portés en même temps** (par défaut) | portées sur les deux appareils à la fois ; le temps où un seul enregistre, ou où l'un des deux est posé, est écarté |
+| Enregistrés en même temps | enregistrées par les deux, portées ou non |
+| Toute la journée de chacun | chaque appareil sur son propre temps de port |
+
+* **Horloges** : leur décalage est estimé à partir de 20 minutes communes ; *Recaler* le corrige.
+  L'horloge du capteur ne suit pas les changements d'heure ; le logiciel en tient compte.
+* **Retirer une plage** : glissez sur le graphique d'une journée. Le retrait est noté et réversible.
+* Le fichier du capteur reste où il est. S'il est déplacé, les mesures déjà calculées sont gardées.
 * La règle « téléphone posé » et la posture sont désactivées pour ces capteurs. La détection des pas,
   réglée pour un téléphone en poche, reste plausible à la hanche mais pas au poignet.
-* L'horloge du capteur ne suit pas les changements d'heure ; le logiciel en tient compte et signale un
-  décalage avec le téléphone.
+* Les fichiers `.cwa` que les versions 1.5 et 2.0 lisaient dans le dossier sont repris : appariés si le
+  participant a aussi un téléphone, sinon mis de côté sans être effacés.
 
 ### Plusieurs investigateurs
 
@@ -182,7 +201,7 @@ Le mot de passe d'application est demandé, ou lu dans la variable d'environneme
 
 ### Étapes de l'analyse
 
-1. Lecture et fusion des exports (et des fichiers Axivity .cwa). Les fichiers interrompus
+1. Lecture et fusion des exports (et des fichiers des capteurs appariés). Les fichiers interrompus
    par un arrêt brutal sont récupérés.
 2. Rééchantillonnage sur une grille commune à 30 Hz, sans interpolation à travers les trous
    de plus de 1 s.
@@ -217,7 +236,7 @@ cd android && ./gradlew testDebugUnitTest
 * **Les seuils publiés viennent de capteurs de recherche** à la hanche ou au poignet, pas d'un téléphone
   en poche. La détection des pas et la règle « téléphone posé » ont été réglées sur des données
   simulées. Une validation est nécessaire avant l'étude : `docs/protocole_validation.md`, page
-  *Téléphone et Axivity*.
+  *Analyse comparative*.
 * **Fabricants et batterie.** La plupart des marques ferment les applis en arrière-plan (un Honor non
   réglé a perdu 58 % d'une journée). D'où les réglages guidés, le test et l'alarme de contrôle.
 * **Counts ActiGraph** : dépendent du paquet facultatif `agcounts` ; cette partie n'a pas été testée.

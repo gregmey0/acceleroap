@@ -214,9 +214,13 @@ var G = (function () {
     g.appendChild(text((L + W - R) / 2, H - 6, o.xlabel, { a: "middle", b: "auto" }));
     if (isFinite(b.upper)) {
       [[b.llo, b.lhi], [b.blo, b.bhi], [b.ulo, b.uhi]].forEach(function (q, i) { g.appendChild(s("rect", { x: L, width: W - R - L, y: y(q[1]), height: Math.max(1, y(q[0]) - y(q[1])), fill: i === 1 ? "var(--s1)" : "var(--encre3)", "fill-opacity": i === 1 ? 0.13 : 0.1 })); });
-      [["Limite haute", b.upper, 1], ["Biais", b.bias, 0], ["Limite basse", b.lower, 1]].forEach(function (q) {
+      var ly = [b.upper, b.bias, b.lower].map(y);                          // étiquettes : jamais l'une sur l'autre
+      ly[0] = Math.min(ly[0], ly[1] - 36); ly[2] = Math.max(ly[2], ly[1] + 36);
+      if (ly[2] > H - 12) { ly[2] = H - 12; ly[1] = Math.min(ly[1], ly[2] - 36); ly[0] = Math.min(ly[0], ly[1] - 36); }
+      if (ly[0] < 14) { ly[0] = 14; ly[1] = Math.max(ly[1], ly[0] + 36); ly[2] = Math.max(ly[2], ly[1] + 36); }
+      [["Limite haute", b.upper, 1], ["Biais", b.bias, 0], ["Limite basse", b.lower, 1]].forEach(function (q, i) {
         g.appendChild(hline(L, W - R, y(q[1]), q[2] ? "var(--encre2)" : "var(--s1)", q[2] ? "6 4" : null)).setAttribute("stroke-width", q[2] ? 1.5 : 2);
-        g.appendChild(text(W - R + 10, y(q[1]) - 7, q[0], { s: 13 })); g.appendChild(text(W - R + 10, y(q[1]) + 9, (q[1] > 0 ? "+" : "") + fu(q[1], o.unit), { s: 14, w: 700, c: "var(--encre)" }));
+        g.appendChild(text(W - R + 10, ly[i] - 7, q[0], { s: 13 })); g.appendChild(text(W - R + 10, ly[i] + 9, (q[1] > 0 ? "+" : "") + fu(q[1], o.unit), { s: 14, w: 700, c: "var(--encre)" }));
       });
     }
     pts.forEach(function (p) { g.appendChild(tip(dot(x(p.m), y(p.d), 5.5, "var(--s1)"), p.tip)); });
@@ -225,22 +229,59 @@ var G = (function () {
   function identity(box, pts, o) {
     var W = Math.min(width(box), 420), H = W * 0.9, L = 58, R = 14, T = 34, B = 44, all = []; pts.forEach(function (p) { all.push(p.x, p.y); });
     var dm = domain(all), tk = ticks(dm[0], dm[1], 5), x = lin(tk[0], tk[tk.length - 1], L, W - R), y = lin(tk[0], tk[tk.length - 1], H - B, T), g = svg(W, H, o.label);
-    yaxis(g, y, tk, L, W - R, "Téléphone" + (o.unit ? " (" + o.unit + ")" : ""), T);
+    yaxis(g, y, tk, L, W - R, (o.yname || "Téléphone") + (o.unit ? " (" + o.unit + ")" : ""), T);
     tk.forEach(function (v) { g.appendChild(vline(x(v), T, H - B)); g.appendChild(text(x(v), H - B + 16, tk1(tk)(v), { a: "middle" })); });
-    g.appendChild(text((L + W - R) / 2, H - 6, "Axivity" + (o.unit ? " (" + o.unit + ")" : ""), { a: "middle", b: "auto" }));
+    g.appendChild(text((L + W - R) / 2, H - 6, (o.xname || "Capteur") + (o.unit ? " (" + o.unit + ")" : ""), { a: "middle", b: "auto" }));
     g.style.maxWidth = W + "px";
     g.appendChild(s("line", { x1: x(tk[0]), y1: y(tk[0]), x2: x(tk[tk.length - 1]), y2: y(tk[tk.length - 1]), stroke: "var(--encre2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }));
     pts.forEach(function (p) { g.appendChild(tip(dot(x(p.x), y(p.y), 5.5, "var(--s1)"), p.tip)); });
     return g;
   }
-  /* Deux signaux superposés, minute par minute. */
-  function overlay(box, a, b, o) {
-    var W = width(box), H = 230, L = 52, R = 12, T = 34, B = 26, st = Math.min(a.s, b.s), en = Math.max(a.s + a.n, b.s + b.n), mx = 100;
-    [a, b].forEach(function (q) { q.enmo.forEach(function (v, i) { if (q.code[i] < 6) mx = Math.max(mx, Math.min(600, v)); }); });
-    var tk = ticks(0, mx, 4), y = lin(0, tk[tk.length - 1], H - B, T), x = lin(st, en, L, W - R), g = svg(W, H, o.label);
-    yaxis(g, y, tk, L, W - R, "ENMO (mg)", T); hours(g, st, en, x, H - B, H - 10);
-    [[b, "var(--s2)"], [a, "var(--s1)"]].forEach(function (q) { var d = "", pen = false; q[0].enmo.forEach(function (v, i) { if (q[0].code[i] >= 6) { pen = false; return; } d += (pen ? "L" : "M") + x(q[0].s + i + 0.5).toFixed(1) + " " + y(Math.min(v, tk[tk.length - 1])).toFixed(1); pen = true; }); g.appendChild(s("path", { d: d, fill: "none", stroke: q[1], "stroke-width": 1.6, "stroke-linejoin": "round" })); });
-    return g;
+  // nuage de points autour de zéro (contrôle d'un modèle)
+  function scatter(box, pts, o) {
+    var W = width(box), H = 280, L = 62, R = 14, T = 34, B = 44, xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; }), m = Math.max.apply(null, ys.map(Math.abs)) || 1, ty = ticks(-m, m, 5), tx = ticks(Math.min.apply(null, xs), Math.max.apply(null, xs), 5), y = lin(ty[0], ty[ty.length - 1], H - B, T), x = lin(tx[0], tx[tx.length - 1], L + 8, W - R - 8), g = svg(W, H, o.label);
+    yaxis(g, y, ty, L, W - R, o.label, T); tx.forEach(function (v) { g.appendChild(text(x(v), H - B + 16, tk1(tx)(v), { a: "middle" })); }); g.appendChild(text((L + W - R) / 2, H - 6, o.xlabel, { a: "middle", b: "auto" }));
+    pts.forEach(function (p) { g.appendChild(tip(dot(x(p.x), y(p.y), 4.5, "var(--s1)", { op: 0.75 }), p.tip)); }); return g;
+  }
+  /* Deux appareils le même jour : une bande d'intensité chacun, puis les deux signaux superposés.
+   * d : {s, n, tel, ref} ; o : {k: "enmo"|"mad"|"pas", unit, a, b: minutes comparées, why(i), sel(début, fin)}. */
+  function pair(box, d, o) {
+    var W = width(box), L = 84, R = 12, y1 = 78, H = 330, B = 26, k = o.k, used = d.n ? [d.n, 0] : [0, 1], i, mx = k === "pas" ? 60 : 60;
+    for (i = 0; i < d.n; i++) if (d.tel.code[i] < 6 || d.ref.code[i] < 6) { used[0] = Math.min(used[0], i); used[1] = i + 1; }
+    if (o.zoom) { var z = [d.n, 0]; for (i = 0; i < d.n; i++) if (o.a[i] || o.b[i]) { z[0] = Math.min(z[0], i); z[1] = i + 1; } if (z[1] > z[0]) used = [Math.max(used[0], z[0] - 10), Math.min(used[1], z[1] + 10)]; }
+    var i0 = used[0], i1 = used[1], st = d.s + i0, en = d.s + i1, vals = []; for (i = i0; i < i1; i++) [d.tel, d.ref].forEach(function (q) { if (q.code[i] < 6) vals.push(q[k][i]); });
+    vals.sort(function (a, b) { return a - b; }); mx = Math.max(mx, (vals[Math.floor(vals.length * 0.998)] || 0) * 1.08);
+    var tk = ticks(0, mx, 4), top = tk[tk.length - 1], y = lin(0, top, H - B, y1 + 20), x = lin(st, en, L, W - R), g = svg(W, H, o.label);
+    [["Téléphone", d.tel, 4], ["Capteur", d.ref, 30]].forEach(function (q) {
+      g.appendChild(text(L - 8, q[2] + 11, q[0], { a: "end" })); g.appendChild(s("rect", { x: L, y: q[2], width: W - R - L, height: 22, fill: "var(--isd)" }));
+      runs(i1 - i0, function (j) { return q[1].code[i0 + j]; }).forEach(function (r) { if (r[2] !== 255) g.appendChild(s("rect", { x: x(st + r[0]), y: q[2], width: x(st + r[1]) - x(st + r[0]) + 0.3, height: 22, fill: CODE[r[2]] })); });
+    });
+    runs(i1 - i0, function (j) { return !(o.a[i0 + j] || o.b[i0 + j]); }).forEach(function (r) { if (r[2]) g.appendChild(s("rect", { x: x(st + r[0]), y: y1 + 20, width: x(st + r[1]) - x(st + r[0]) + 0.3, height: H - B - y1 - 20, fill: "var(--trait2)" })); });
+    yaxis(g, y, tk, L, W - R, null, y1); g.appendChild(text(0, y1 + 4, o.name, { b: "auto" })); hours(g, st, en, x, H - B, H - 8);
+    [[d.ref, o.b, "var(--s2)"], [d.tel, o.a, "var(--s1)"]].forEach(function (q) {
+      [false, true].forEach(function (on) {
+        var p = "", pen = false; for (var j = i0; j < i1; j++) { if (q[0].code[j] >= 6 || !!q[1][j] !== on) { pen = false; continue; } var X = x(d.s + j + 0.5).toFixed(1), Y = y(Math.min(q[0][k][j], top)).toFixed(1); p += pen ? "L" + X + " " + Y : "M" + X + " " + Y + "h0.01"; pen = true; }
+        g.appendChild(s("path", { d: p, fill: "none", stroke: q[2], "stroke-width": on ? 1.8 : 1.2, "stroke-opacity": on ? 1 : 0.35, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      });
+    });
+    var band = s("rect", { y: 0, height: H - B, fill: "var(--ale)", "fill-opacity": 0.18, visibility: "hidden" }), cur = vline(0, 0, H - B, "var(--encre)"); cur.setAttribute("visibility", "hidden"); g.appendChild(band); g.appendChild(cur);
+    var hit = s("rect", { x: L, y: 0, width: W - L - R, height: H - B, fill: "transparent", style: o.sel ? "cursor:crosshair;touch-action:pan-y" : null }), from = null;
+    var at = function (e) { var b = g.getBoundingClientRect(), v = Math.floor(((e.clientX - b.left) * W / b.width - L) / (W - L - R) * (i1 - i0)); return i0 + Math.max(0, Math.min(i1 - i0 - 1, v)); };
+    hit._tip = function (e) {
+      var j = at(e), xx = x(d.s + j + 0.5); cur.setAttribute("visibility", "visible"); cur.setAttribute("x1", xx); cur.setAttribute("x2", xx);
+      if (from !== null) { var a = Math.min(from, j), b = Math.max(from, j); return "De " + hhmm(d.s + a) + " à " + hhmm(d.s + b + 1) + "\nRelâchez pour retirer cette plage"; }
+      var t = function (n, q) { return n + (q.code[j] < 6 ? " : " + fmt(q[k][j], k === "pas" ? 0 : 1) + " " + o.unit + ", " + CODE_TXT[q.code[j]] : " : " + CODE_TXT[q.code[j]]); };
+      return hhmm(d.s + j) + "\n" + t("Téléphone", d.tel) + "\n" + t("Capteur", d.ref) + "\n" + o.why(j);
+    };
+    hit._out = function () { cur.setAttribute("visibility", "hidden"); };
+    if (o.sel) {
+      var draw = function (j) { var a = Math.min(from, j), b = Math.max(from, j); band.setAttribute("visibility", "visible"); band.setAttribute("x", x(d.s + a)); band.setAttribute("width", x(d.s + b + 1) - x(d.s + a)); };
+      hit.addEventListener("pointerdown", function (e) { if (e.button) return; hit.setPointerCapture(e.pointerId); from = at(e); draw(from); });
+      hit.addEventListener("pointermove", function (e) { if (from !== null) draw(at(e)); });
+      hit.addEventListener("pointercancel", function () { from = null; band.setAttribute("visibility", "hidden"); });
+      hit.addEventListener("pointerup", function (e) { if (from === null) return; var j = at(e), a = Math.min(from, j), b = Math.max(from, j); from = null; if (b - a >= 1) o.sel(d.s + a, d.s + b); else band.setAttribute("visibility", "hidden"); });
+    }
+    g.appendChild(hit); return g;
   }
   function hours(g, st, en, x, y0, yt, grid) {
     var stp = en - st > 900 ? 180 : en - st > 720 ? 120 : 60;
@@ -340,5 +381,5 @@ var G = (function () {
   });
 
   return { CAT: CAT, CODE: CODE, SERIES: SERIES, fmt: fmt, fu: fu, hm: hm, hhmm: hhmm, dotRows: dotRows, groups: groups, lines: lines, forest: forest, stacked: stacked, donut: donut,
-    columns: columns, bland: bland, identity: identity, overlay: overlay, strip: strip, stripAxis: stripAxis, day: day, runs: runs, exportFig: exportFig, save: save };
+    columns: columns, bland: bland, identity: identity, pair: pair, scatter: scatter, CODE_TXT: CODE_TXT, strip: strip, stripAxis: stripAxis, day: day, runs: runs, exportFig: exportFig, save: save };
 })();

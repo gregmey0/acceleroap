@@ -28,7 +28,7 @@ jobs:
       - name: Installer les dépendances
         run: pip install -r requirements.txt pyinstaller pytest tzdata
       - name: Tests du logiciel sous Windows
-        run: python -m pytest tests/test_base.py tests/test_logiciel.py tests/test_statistiques.py -q
+        run: python -m pytest tests/test_base.py tests/test_capteurs.py tests/test_logiciel.py tests/test_statistiques.py -q
       - name: Construire AcceleroAP-Analyse.exe
         run: >
           pyinstaller --noconfirm --onefile --windowed

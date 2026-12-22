@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pandas as pd
 
-from . import __version__, codeqr, etude, fiche
+from . import __version__, capteurs, classes, codeqr, etude, fiche
 from .base import Cancelled, export_results, read_tables, set_exclusion, study_payload, update_database, upgrade
 
 MAX_BODY = 5_000_000
@@ -80,6 +80,7 @@ class Study:
         self.clients = 0
         self.last_client = time.monotonic()
         self.force_stop = False
+        self.later: threading.Timer | None = None
         self.checked: Path | None = None      # base dont le format a été vérifié
         self.upgrade_lock = threading.Lock()
         for r in etude.load_prefs()["recentes"]:
@@ -174,7 +175,7 @@ class Study:
         db = folder / etude.DB_NAME
         if db.exists():
             raise ApiError("Ce dossier contient déjà une étude. Ouvrez-la, ou choisissez un autre dossier.")
-        etude.save_study(db, {"titre": titre})
+        etude.save_study(db, {"titre": titre, "source": "nextcloud"})   # origine habituelle des journées
         con = sqlite3.connect(db)
         try:
             from .base import _prepare
@@ -237,6 +238,23 @@ class Study:
             return update_database(depot, db, cfg, full=full, log=job.log, progress=job.progress, cancelled=lambda: job.cancel)
         self.start("Mise à jour", work)
 
+    def pair(self, body: dict) -> None:
+        """Ajoute les fichiers de capteur d'un participant : il entre dans l'étude de validation."""
+        db, cfg = self.need(), etude.study_config(self.need())
+        try:
+            corr = float(str(body.get("correction_s") or 0).replace(",", "."))
+        except ValueError as e:
+            raise ApiError("La correction de l'horloge est un nombre de secondes, par exemple -7 ou 3600.") from e
+        pid, paths = str(body.get("participant") or ""), [str(p) for p in body.get("fichiers") or []]
+
+        def work(job: Job):
+            r = capteurs.add(db, cfg, pid, paths, str(body.get("emplacement") or ""), corr, log=job.log, step=job.progress,
+                             remplacer=bool(body.get("remplacer")))
+            job.progress(1, 1, "Écriture des résultats")
+            self.rewrite_outputs()
+            return {"apparie": r}
+        self.start(f"Appariement de {pid}", work)
+
     def demo(self) -> None:
         import tempfile
         root = Path(tempfile.gettempdir()) / "AcceleroAP_demonstration"
@@ -257,6 +275,19 @@ class Study:
             export_results(con, db.parent, db, etude.study_config(db), lambda *_: None, titre=etude.study_title(db))
         finally:
             con.close()
+
+    def rewrite_later(self, delay_s: float = 2.0) -> None:
+        """Même chose, un peu plus tard et en arrière-plan : plusieurs retouches de suite n'écrivent qu'une fois."""
+        if self.later:
+            self.later.cancel()
+
+        def run():
+            try:
+                self.rewrite_outputs()
+            except Exception:  # noqa: BLE001 — les fichiers seront réécrits à la prochaine mise à jour
+                pass
+        self.later = threading.Timer(delay_s, run)
+        self.later.start()
 
     # ---- choix de fichiers (fenêtre du système)
     def ask_path(self, kind: str, initial: str = "") -> str:
@@ -357,7 +388,8 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
             st.job.cancel = True
         return {"ok": True}
     if route == "parcourir":
-        return {"chemin": st.ask_path(body.get("type", "dossier"), body.get("depart", ""))}
+        r = st.ask_path(body.get("type", "dossier"), body.get("depart", ""))
+        return {"chemin": r, "chemins": [p for p in r.split("|") if p]}
     if route == "participants":
         return _register_view(st)
     if route == "participants/enregistrer":
@@ -371,12 +403,40 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
         set_exclusion(st.need(), body["participant"], body["source"], body.get("date", ""), body.get("motif"))
         st.rewrite_outputs()
         return {"ok": True}
+    if route == "capteur/ajouter":
+        st.pair(body)
+        return st.job.view()
+    if route == "capteur/fichiers":
+        con = sqlite3.connect(st.need())
+        try:
+            return {"capteurs": capteurs.pairs(con)}
+        finally:
+            con.close()
+    if route == "capteur/retirer":
+        if st.job and st.job.running:
+            raise ApiError("Une analyse est en cours. Attendez qu'elle se termine.")
+        capteurs.remove(st.need(), body["participant"])
+        st.rewrite_outputs()
+        return {"ok": True}
+    if route == "classes/grille":
+        path = classes.write_grid(st.need(), body.get("journees") or [])
+        try:
+            open_path(path)
+        except OSError:                       # aucun logiciel associé aux CSV : le chemin est affiché
+            pass
+        return {"chemin": str(path)}
+    if route == "classes/apprendre":
+        return classes.learn(st.need(), body["chemin"])
+    if route == "validation/plage":
+        capteurs.set_cut(st.need(), body["participant"], body["date"], body["debut"], body["fin"], bool(body.get("retirer")))
+        st.rewrite_later()
+        return {"ok": True}
     if route == "qr":
         return _qr(body)
     if route == "ouvrir":
         db = st.need()
         target = {"excel": db.with_suffix(".xlsx"), "dossier": db.parent, "page": db.parent / "explorateur.html",
-                  "bilans": db.parent / "rapports" / "index.html", "fiche": st.register_path()}.get(body.get("quoi", ""))
+                  "bilans": db.parent / "rapports" / "index.html", "classes": db.parent / classes.FOLDER, "fiche": st.register_path()}.get(body.get("quoi", ""))
         if target is None or not target.exists():
             raise ApiError("Ce fichier n'existe pas encore : actualisez les données.")
         open_path(target)
@@ -384,7 +444,7 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
     raise KeyError(route)
 
 
-GET_ROUTES = {"etat", "donnees", "travail", "participants"}
+GET_ROUTES = {"etat", "donnees", "travail", "participants", "capteur/fichiers"}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -459,7 +519,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _run(self, route: str, body: dict):
         try:
             self._json(handle(self.study, route, body))
-        except ApiError as e:
+        except (ApiError, capteurs.PairingError, classes.LearningError) as e:
             self._json({"erreur": str(e)}, 422)
         except KeyError as e:
             self._json({"erreur": f"Demande incomplète ou inconnue ({e})."}, 404)
@@ -568,6 +628,12 @@ def _dialog(root, kind: str, initial: str) -> str:
     if kind == "etude":
         r = filedialog.askopenfilename(parent=root, title="Ouvrir une étude", initialdir=start,
                                        filetypes=[("Étude AccéléroAP", "*.sqlite")])
+    elif kind == "capteur":
+        r = "|".join(filedialog.askopenfilenames(parent=root, title="Fichiers du capteur (Axivity ou ActiGraph)", initialdir=start,
+                                                 filetypes=[("Capteurs", "*.cwa *.gt3x"), ("Tous les fichiers", "*.*")]))
+    elif kind == "csv":
+        r = filedialog.askopenfilename(parent=root, title="Grille d'annotation remplie", initialdir=start,
+                                       filetypes=[("Tableau CSV", "*.csv *.txt")])
     elif kind == "fiche":
         r = filedialog.askopenfilename(parent=root, title="Fiche des participants", initialdir=start,
                                        filetypes=[("Tableau", "*.csv *.xlsx *.xls")])

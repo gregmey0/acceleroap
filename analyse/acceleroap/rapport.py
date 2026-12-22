@@ -26,7 +26,7 @@ def participant_payload(payload: dict, pid: str) -> dict:
         return [r for r in rows if str(r.get("participant")) == pid]
     return {**payload,
             "jours": mine(payload["jours"]), "horaire": mine(payload["horaire"]), "participants": mine(payload["participants"]),
-            "qualite": mine(payload["qualite"]), "accord": [], "fiche": [], "archives": {}, "groupements": [],
+            "qualite": mine(payload["qualite"]), "validation": {**payload["validation"], "jours": [], "capteurs": [], "retraits": []}, "fiche": [], "archives": {}, "groupements": [],
             "minutes": {k: v for k, v in payload["minutes"].items() if k.split("|", 1)[0] == pid}}
 
 

@@ -22,8 +22,13 @@ ou GENEActiv), une vidéo ou un comptage manuel des pas.
 
 Analyse : pour chaque variable, biais moyen et limites d'agrément de Bland-Altman avec
 leurs IC à 95 %, pour le téléphone contre la référence et pour Android contre iPhone. Avec un
-capteur Axivity, la page *Téléphone et Axivity* du logiciel fait ce calcul : nommez le fichier
-`.cwa` avec le code du participant. Fixez avant l'étude l'écart que vous jugez acceptable.
+capteur Axivity ou ActiGraph, la page *Analyse comparative* du logiciel fait ce calcul : choisissez
+le participant et ajoutez son fichier. Fixez avant l'étude l'écart que vous jugez acceptable, et le
+temps comparé (par défaut : les minutes portées sur les deux appareils à la fois).
+
+La comparaison démarre dès 2 minutes communes, mais une journée de 2 minutes compte autant qu'une
+journée de 7 heures dans la moyenne d'un participant. Pour des durées inégales, préférez les parts (%)
+et les valeurs par heure, ou relevez le minimum de minutes communes et indiquez-le dans le protocole.
 
 ## 2. Journée de travail réelle (2–3 jours, mêmes participants)
 
