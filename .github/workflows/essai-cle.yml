@@ -1,0 +1,46 @@
+name: Essai de l'outil de clé
+on:
+  push:
+    branches: [cle-signature]
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      CLE_TEST_MDP: Essai-jetable-2026
+      CLE_DOSSIER: ${{ github.workspace }}\essai é cle
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Créer une clé jetable, puis relancer (doit la conserver)
+        shell: cmd
+        run: |
+          call "android\cle\Creer-ma-cle.cmd"
+          if errorlevel 1 exit /b 1
+          certutil -hashfile "%CLE_DOSSIER%\acceleroap-cle-privee.p12" SHA256 > h1.txt
+          call "android\cle\Creer-ma-cle.cmd"
+          if errorlevel 1 exit /b 1
+          certutil -hashfile "%CLE_DOSSIER%\acceleroap-cle-privee.p12" SHA256 > h2.txt
+          fc h1.txt h2.txt
+          if errorlevel 1 exit /b 1
+          set CLE_TEST_MDP=Mauvais-mot-de-passe
+          call "android\cle\Creer-ma-cle.cmd"
+          if not errorlevel 1 exit /b 1
+          exit /b 0
+      - name: Compiler l'APK comme sur main, avec cette clé, et vérifier la signature
+        shell: bash
+        run: |
+          set -e
+          f="$(cygpath -u "$CLE_DOSSIER")/acceleroap-cle-privee.p12"
+          base64 -w0 "$f" > cle.txt; wc -c cle.txt
+          base64 -d cle.txt > "$RUNNER_TEMP/cle.jks"
+          keytool -list -keystore "$RUNNER_TEMP/cle.jks" -storepass "$CLE_TEST_MDP" -v | grep -iE "alias|type|SHA256:|Nom d|Valid|Owner"
+          keytool -list -keystore "$RUNNER_TEMP/cle.jks" -storepass "$CLE_TEST_MDP" -alias acceleroap
+          export ACCELEROAP_KEYSTORE="$RUNNER_TEMP/cle.jks" ACCELEROAP_KEYSTORE_MDP="$CLE_TEST_MDP" ACCELEROAP_CLE_ALIAS=acceleroap
+          cd android && ./gradlew assembleRelease --stacktrace | tail -5
+          s=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          java -jar "$s/lib/apksigner.jar" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee v.txt
+          grep -q "CN=AcceleroAP" v.txt
