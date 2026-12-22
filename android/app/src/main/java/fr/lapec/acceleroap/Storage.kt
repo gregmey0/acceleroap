@@ -22,6 +22,10 @@ import java.util.zip.ZipOutputStream
  *   donnees/AAAA-MM-JJ/epochs_60s.csv      calculs par minute
  *   donnees/AAAA-MM-JJ/pas_compteur.csv    podomètre du téléphone (cumul)
  *   donnees/AAAA-MM-JJ/session_<t>.json    description de chaque enregistrement
+ *   donnees/AAAA-MM-JJ/participant.txt     code de la personne mesurée ce jour-là
+ *
+ * Le code est noté au moment de la mesure : changer le code dans l'appli n'attribue jamais à une
+ * autre personne les journées déjà enregistrées.
  */
 class Storage(private val context: Context) {
     val root: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "donnees").apply { mkdirs() }
@@ -53,6 +57,25 @@ class Storage(private val context: Context) {
         root.listFiles()?.filter { it.isDirectory && DATE.matches(it.name) }?.map { it.name }
             ?.sortedDescending() ?: emptyList()
 
+    /** Code de la personne mesurée ce jour-là, null si la journée n'en a pas encore. */
+    fun dayParticipant(date: String): String? {
+        val dir = File(root, date)
+        File(dir, OWNER).takeIf { it.exists() }?.readText()?.trim()?.ifBlank { null }?.let { return it }
+        return dir.listFiles()?.filter { it.name.startsWith("session_") }?.firstNotNullOfOrNull { f ->
+            try { JSONObject(f.readText()).optString("participant", "").ifBlank { null } } catch (_: Exception) { null }
+        }
+    }
+
+    /** Attache la journée à une personne ; sans effet si c'est déjà fait. */
+    fun bindDay(date: String, participant: String) {
+        val f = File(dayDir(date), OWNER)
+        if (!f.exists() && participant.isNotBlank()) f.writeText(participant)
+    }
+
+    /** Dernière écriture de mesures dans la journée. */
+    fun lastDataMs(date: String): Long =
+        File(root, date).listFiles()?.filter { it.name != OWNER }?.maxOfOrNull { it.lastModified() } ?: 0L
+
     fun daySizeBytes(date: String): Long =
         File(root, date).listFiles()?.sumOf { it.length() } ?: 0L
 
@@ -64,7 +87,7 @@ class Storage(private val context: Context) {
         for (d in days) File(root, d).deleteRecursively()
     }
 
-    private fun metaJson(prefs: Prefs, sensor: Sensor?): JSONObject {
+    private fun metaJson(prefs: Prefs, sensor: Sensor?, participant: String): JSONObject {
         val version = try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
         } catch (e: Exception) {
@@ -78,7 +101,7 @@ class Storage(private val context: Context) {
             put("fabricant", Build.MANUFACTURER)
             put("modele", Build.MODEL)
             put("version_os", Build.VERSION.RELEASE)
-            put("participant", prefs.participant)
+            put("participant", participant)
             put("emplacement_telephone", prefs.placement)
             put("fuseau", ZoneId.systemDefault().id)
             put("unites", "mg")
@@ -94,25 +117,27 @@ class Storage(private val context: Context) {
     fun export(prefs: Prefs, days: List<String>, sensor: Sensor?): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val pid = Uploader.safeId(prefs.participant)
         val sorted = days.sorted()
+        val pid = sorted.map { Uploader.safeId(dayParticipant(it) ?: prefs.participant) }.distinct().singleOrNull() ?: "plusieurs"
         val name = "AcceleroAP_${pid}_${sorted.firstOrNull() ?: ""}_${sorted.lastOrNull() ?: ""}.zip"
         val out = File(dir, name)
         buildZip(prefs, sorted, sensor, out)
         return out
     }
 
-    /** Écrit dans `out` l'archive des jours demandés (meta.json + dossiers des jours). */
+    /**
+     * Écrit dans `out` l'archive des jours demandés : pour chaque personne mesurée, un dossier
+     * avec son meta.json et ses jours.
+     */
     fun buildZip(prefs: Prefs, days: List<String>, sensor: Sensor?, out: File) {
-        val rootName = "AcceleroAP_${Uploader.safeId(prefs.participant)}"
         ZipOutputStream(FileOutputStream(out)).use { zip ->
-            zip.putNextEntry(ZipEntry("$rootName/meta.json"))
-            zip.write(metaJson(prefs, sensor).toString(2).toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            for (d in days.sorted()) {
-                val files = File(root, d).listFiles() ?: continue
-                for (f in files.sortedBy { it.name }) {
-                    if (!f.isFile) continue
+            for ((participant, owned) in days.sorted().groupBy { dayParticipant(it) ?: prefs.participant }) {
+                val rootName = "AcceleroAP_${Uploader.safeId(participant)}"
+                zip.putNextEntry(ZipEntry("$rootName/meta.json"))
+                zip.write(metaJson(prefs, sensor, participant).toString(2).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                for (d in owned) for (f in File(root, d).listFiles()?.sortedBy { it.name } ?: emptyList()) {
+                    if (!f.isFile || f.name == OWNER) continue
                     val entry = ZipEntry("$rootName/$d/${f.name}")
                     // fichier .gz en cours d'écriture : on fige sa taille au moment de la lecture
                     val bytes = f.readBytes()
@@ -134,6 +159,7 @@ class Storage(private val context: Context) {
     }
 
     companion object {
+        private const val OWNER = "participant.txt"
         val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
 
         fun sensorJson(s: Sensor): JSONObject = JSONObject().apply {

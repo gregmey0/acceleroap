@@ -34,6 +34,7 @@ object Params {
     // Seuils utilisés pour l'affichage au participant (Hildebrand hanche, Tudor-Locke)
     const val ENMO_LIGHT_MG = 47.4
     const val ENMO_MODERATE_MG = 69.1
+    const val ENMO_VIGOROUS_MG = 258.7
     const val CADENCE_MODERATE = 100
     const val CADENCE_ACTIVE = 20
 }
