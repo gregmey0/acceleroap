@@ -147,11 +147,13 @@ def test_base_version_1_mise_a_niveau(depot, tmp_path):
         con.execute("CREATE TABLE fichiers (chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)")
         con.execute("DROP TABLE exclusions")
         con.execute("UPDATE infos SET valeur='1.5.0' WHERE cle='version_outil'")
+    # `con` reste ouverte exprès : un autre programme lit la base (Windows interdit alors de la remplacer)
     vide = tmp_path / "vide"
     vide.mkdir()
     update_database(vide, db, cfg_fast(), log=QUIET)
     assert rows(db, "SELECT source, COUNT(*) FROM jours GROUP BY source") == [("telephone", 4)]
     assert rows(db, "SELECT COUNT(*) FROM minutes")[0][0] > 1000
+    con.close()
 
 
 def en_version_1(db):

@@ -21,7 +21,6 @@ import datetime as dt
 import hashlib
 import json
 import math
-import os
 import shutil
 import sqlite3
 from pathlib import Path
@@ -152,7 +151,7 @@ def _prepare(con, log) -> bool:
 def upgrade(db_path: str | Path, log=lambda *_: None) -> Path | None:
     """Met à niveau une base de la version 1, si c'en est une. Renvoie la copie de l'ancienne base.
 
-    Le travail se fait sur un double, échangé à la fin : une interruption laisse la base intacte.
+    Le travail se fait sur un double, recopié à la fin : une interruption laisse la base intacte.
     """
     db_path = Path(db_path)
     if not db_path.exists():
@@ -175,9 +174,19 @@ def upgrade(db_path: str | Path, log=lambda *_: None) -> Path | None:
             con.close()
         if not backup.exists():
             shutil.copy2(db_path, backup)
-        os.replace(double, db_path)
+        # Copie en une seule transaction, plutôt qu'un remplacement de fichier : Windows le refuse
+        # dès qu'un autre programme (synchronisation, antivirus) a la base ouverte.
+        src, dst = sqlite3.connect(double), sqlite3.connect(db_path, timeout=20)
+        try:
+            src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
     finally:
-        double.unlink(missing_ok=True)
+        try:
+            double.unlink(missing_ok=True)
+        except OSError:                       # encore lu par un autre programme : sans conséquence
+            pass
     return backup
 
 
