@@ -2,6 +2,7 @@ package fr.lapec.acceleroap.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -106,6 +107,7 @@ private fun OneDay(days: List<DayDetail>, index: Int, frontPocket: Boolean, onDa
             }
         }
         MinuteChart(d, if (metric == 0) MinuteMetric.MOVEMENT else MinuteMetric.STEPS, from, to, at, { at = it })
+        Muted(if (metric == 0) "En pointillé, le seuil d'une marche soutenue. En bleu, vous ne bougez pas." else "En pointillé, 100 pas par minute : une marche soutenue.")
     }
 
     Panel {
@@ -152,8 +154,9 @@ private fun OneDay(days: List<DayDetail>, index: Int, frontPocket: Boolean, onDa
         PanelTitle("Votre allure de marche")
         val max = d.cadence.maxOf { it.minutes }.coerceAtLeast(1)
         val colors = listOf(c.light, c.light, c.light, c.moderate, c.moderate)
-        val paces = listOf("20 à 59", "60 à 79", "80 à 99", "100 à 119", "120 et plus")
-        d.cadence.forEachIndexed { i, b -> HBar("${b.label}, ${paces[i]} pas/min", duration(b.minutes), b.minutes / max.toFloat(), colors[i]) }
+        val paces = listOf("20 à 59", "60 à 79", "80 à 99", "100 à 119", "120 ou plus")
+        Muted("Temps passé à chaque allure, en pas par minute.")
+        d.cadence.forEachIndexed { i, b -> HBar("${b.label} (${paces[i]})", duration(b.minutes), b.minutes / max.toFloat(), colors[i]) }
         val best = listOfNotNull(
             d.longestWalk?.let { "Votre plus longue marche a duré ${duration(it.minutes)}, ${span(it)}." },
             d.peak30?.takeIf { it > 0 }?.let { "Vos 30 minutes les plus actives : $it pas par minute en moyenne." })
@@ -253,7 +256,7 @@ private fun Record(name: String, value: String, date: String, onOpenDay: (String
             Muted(name)
             Text(value, style = MaterialTheme.typography.titleLarge)
         }
-        TextButton(onClick = { onOpenDay(date) }) { Text(dayOnly(LocalDate.parse(date))) }
+        TextButton(onClick = { onOpenDay(date) }, contentPadding = PaddingValues(0.dp)) { Text(dayOnly(LocalDate.parse(date))) }
     }
 }
 
@@ -270,7 +273,7 @@ private fun Explanations(downKnown: Boolean, frontPocket: Boolean, startOpen: Bo
                 else "Cette journée date d'une version plus ancienne de l'appli : le téléphone posé y compte comme « sans bouger »${if (frontPocket) " et comme « assis »" else ""}.")
             Explain("Précision", "Ces repères viennent d'études faites avec un capteur à la ceinture, pas avec un téléphone en poche. Ils sont indicatifs et ne remplacent pas un avis médical.")
         }
-        TextButton(onClick = { open = !open }) { Text(if (open) "Réduire" else "Voir les explications") }
+        TextButton(onClick = { open = !open }, contentPadding = PaddingValues(0.dp)) { Text(if (open) "Réduire" else "Voir les explications") }
     }
 }
 

@@ -19,6 +19,10 @@ import fr.lapec.acceleroap.ui.ExploreContent
 import fr.lapec.acceleroap.ui.HomeContent
 import fr.lapec.acceleroap.ui.HomeState
 import fr.lapec.acceleroap.ui.OnboardingContent
+import fr.lapec.acceleroap.ui.Panel
+import fr.lapec.acceleroap.ui.TrendBars
+import fr.lapec.acceleroap.ui.duration
+import fr.lapec.acceleroap.ui.number
 import fr.lapec.acceleroap.ui.OnboardingState
 import fr.lapec.acceleroap.ui.SettingsContent
 import fr.lapec.acceleroap.ui.SettingsState
@@ -117,6 +121,9 @@ class ScreensTest {
     @Test @Config(qualifiers = "fr-w393dp-h2300dp-xhdpi") fun explorer_journee_sombre() = shot("explorer_journee_sombre", true) { Explorer(0) }
     @Test @Config(qualifiers = "fr-w393dp-h2000dp-xhdpi") fun explorer_temps() = shot("explorer_temps") { Explorer(1) }
     @Test @Config(qualifiers = "fr-w320dp-h2300dp-xhdpi") fun explorer_petit_ecran() = shot("explorer_petit_ecran", true) { Explorer(1) }
+    @Test fun explorer_semaines() = shot("explorer_semaines") {
+        Panel { TrendBars(Trend.weekly(explored, Metric.STILL, true), true, { duration(it.toInt()) }, true, 3, {}); TrendBars(Trend.daily(explored, Metric.BREAKS, false, 5), false, { number(it.toInt()) }, false, 1, {}) }
+    }
     @Test fun explorer_vide() = shot("explorer_vide") { Explorer(0, days = emptyList()) }
     @Test @Config(qualifiers = "fr-w320dp-h200dp-xhdpi") fun onglets() = shot("onglets") { TabBar(Tab.shown(true), Tab.EXPLORE) {} }
 

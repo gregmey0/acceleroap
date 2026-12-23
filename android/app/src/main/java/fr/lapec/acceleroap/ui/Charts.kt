@@ -35,11 +35,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -103,12 +106,26 @@ private fun DrawScope.hours(tm: TextMeasurer, style: TextStyle, grid: Color, fro
     }
 }
 
-private fun DrawScope.guide(tm: TextMeasurer, text: String, style: TextStyle, color: Color, paper: Color, y: Float, dashed: Boolean = true) {
-    drawLine(color, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())) else null)
-    val l = tm.measure(text, style)
-    val top = (y - l.size.height - 1.dp.toPx()).coerceAtLeast(0f)
-    drawRect(paper.copy(alpha = 0.85f), Offset(0f, top), Size(l.size.width + 6.dp.toPx(), l.size.height.toFloat()))
-    drawText(l, topLeft = Offset(2.dp.toPx(), top))
+private fun DrawScope.dashes(color: Color, y: Float) =
+    drawLine(color, Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
+
+/** Graduations d'un axe vertical et la place à leur laisser à gauche des barres. */
+private class Scale(val ticks: List<Pair<Double, TextLayoutResult>>, val top: Double, val gutter: Float)
+
+@Composable
+private fun rememberScale(max: Double, step: Double, tm: TextMeasurer, style: TextStyle, format: (Double) -> String): Scale {
+    val space = with(LocalDensity.current) { 8.dp.toPx() }
+    val n = ceil(max / step - 1e-9).toInt().coerceAtLeast(1)
+    val ticks = (0..n).map { it * step to tm.measure(format(it * step), style) }
+    return Scale(ticks, n * step, ticks.maxOf { it.second.size.width } + space)
+}
+
+private fun DrawScope.scale(s: Scale, grid: Color, plot: Float) {
+    for ((v, l) in s.ticks) {
+        val y = (plot * (1 - v / s.top)).toFloat()
+        drawLine(grid, Offset(s.gutter, y), Offset(size.width, y), 1.dp.toPx())
+        drawText(l, topLeft = Offset(s.gutter - 6.dp.toPx() - l.size.width, (y - l.size.height / 2f).coerceAtLeast(0f)))
+    }
 }
 
 enum class MinuteMetric { MOVEMENT, STEPS }
@@ -140,8 +157,7 @@ fun MinuteChart(d: DayDetail, metric: MinuteMetric, from: Int, to: Int, selected
             val h = (plot * value(m) / top).coerceIn(3.dp.toPx(), plot)
             drawRect(c.of(l), Offset((m - from) * k, plot - h), Size(k + 0.4f, h))
         }
-        if (metric == MinuteMetric.MOVEMENT) guide(tm, "Marche soutenue", style, scheme.onSurfaceVariant, scheme.surface, plot * (1 - Params.ENMO_MODERATE_MG.toFloat() / top))
-        else guide(tm, "100 pas par minute", style, scheme.onSurfaceVariant, scheme.surface, plot * (1 - Params.CADENCE_MODERATE / top))
+        dashes(scheme.onSurface, plot * (1 - (if (metric == MinuteMetric.MOVEMENT) Params.ENMO_MODERATE_MG.toFloat() else Params.CADENCE_MODERATE.toFloat()) / top))
         drawLine(scheme.outline, Offset(0f, plot), Offset(size.width, plot), 1.dp.toPx())
         if (selected != null && selected in from until to) {
             val x = (selected - from + 0.5f) * k
@@ -223,7 +239,13 @@ fun StepsCurve(d: DayDetail, usual: DoubleArray?, from: Int, to: Int, modifier: 
         val k = size.width / (to - from)
         hours(tm, style, scheme.outlineVariant, from, to, plot)
         var g = step
-        while (g <= top * 1.001) { guide(tm, number(g.toInt()), style, scheme.outlineVariant, scheme.surface, plot * (1 - g.toFloat() / top) + if (g >= top) 1f else 0f, dashed = false); g += step }
+        while (g <= top * 1.001) {
+            val y = plot * (1 - g.toFloat() / top)
+            val l = tm.measure(number(g.toInt()), style)
+            drawLine(scheme.outlineVariant, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            drawText(l, topLeft = Offset(4.dp.toPx(), if (y < l.size.height) y + 2.dp.toPx() else y - l.size.height))
+            g += step
+        }
         fun path(last: Int, v: (Int) -> Float) = Path().also { p ->
             var begun = false
             for (i in from / slot..minOf(last, to / slot)) {
@@ -237,7 +259,7 @@ fun StepsCurve(d: DayDetail, usual: DoubleArray?, from: Int, to: Int, modifier: 
         val lastSlot = ceil(d.end / slot.toDouble()).toInt()
         drawPath(path(lastSlot) { today[it].toFloat() }, scheme.primary, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         val i = minOf(lastSlot, today.size - 1, to / slot)
-        drawCircle(scheme.primary, 5.dp.toPx(), Offset(((i * slot - from) * k).coerceAtMost(size.width - 5.dp.toPx()), plot * (1 - today[i] / top)))
+        drawCircle(scheme.primary, 5.dp.toPx(), Offset((i * slot - from) * k, plot * (1 - today[i] / top)))
         drawLine(scheme.outline, Offset(0f, plot), Offset(size.width, plot), 1.dp.toPx())
     }
 }
@@ -252,29 +274,26 @@ fun TrendBars(points: List<TrendPoint>, weekly: Boolean, format: (Double) -> Str
     val known = points.mapNotNull { it.value }
     val high = known.maxOrNull() ?: 0.0
     val step = if (hoursScale) hourStep(high) else niceStep(high.coerceAtLeast(4.0))
-    val top = (step * ceil(high / step)).coerceAtLeast(step)
+    val axis = rememberScale(high, step, tm, style) { if (it == 0.0) "0" else format(it) }
     val mean = if (known.isEmpty()) null else known.average()
     Canvas(modifier.fillMaxWidth().height(190.dp)
         .semantics { contentDescription = if (mean == null) "Aucune mesure" else "Moyenne ${format(mean)}, maximum ${format(high)}" }
-        .pointerInput(points.size) { detectTapGestures { p -> pick((p.x / size.width * points.size).toInt().coerceIn(0, points.size - 1)) } }) {
+        .pointerInput(points.size, axis.gutter) { detectTapGestures { p -> pick(((p.x - axis.gutter) / (size.width - axis.gutter) * points.size).toInt().coerceIn(0, points.size - 1)) } }) {
         val plot = size.height - 22.dp.toPx()
-        val w = size.width / points.size
-        var g = step
-        while (g <= top * 1.001) { guide(tm, format(g), style, scheme.outlineVariant, scheme.surface, (plot * (1 - g / top)).toFloat() + if (g >= top) 1f else 0f, dashed = false); g += step }
+        val x0 = axis.gutter
+        val w = (size.width - x0) / points.size
+        scale(axis, scheme.outlineVariant, plot)
         points.forEachIndexed { i, p ->
             if (p.value != null) {
-                val h = (plot * p.value / top).toFloat().coerceAtLeast(2.dp.toPx())
+                val h = (plot * p.value / axis.top).toFloat().coerceAtLeast(2.dp.toPx())
                 val bw = (w * 0.68f).coerceAtMost(34.dp.toPx())
-                drawRoundRect(if (i == selected) scheme.primary else scheme.primary.copy(alpha = 0.42f), Offset(i * w + (w - bw) / 2, plot - h), Size(bw, h), CornerRadius(4.dp.toPx()))
+                drawRoundRect(if (i == selected) scheme.primary else scheme.primary.copy(alpha = 0.42f), Offset(x0 + i * w + (w - bw) / 2, plot - h), Size(bw, h), CornerRadius(4.dp.toPx()))
             }
             label(tm, if (weekly) "${p.from.dayOfMonth}/${p.from.monthValue}" else DAY_LETTERS[p.from.dayOfWeek.value - 1],
-                if (i == selected) style.copy(color = scheme.onSurface) else style, (i + 0.5f) * w, plot + 4.dp.toPx())
+                if (i == selected) style.copy(color = scheme.onSurface) else style, x0 + (i + 0.5f) * w, plot + 4.dp.toPx())
         }
-        drawLine(scheme.outline, Offset(0f, plot), Offset(size.width, plot), 1.dp.toPx())
-        if (mean != null && known.size > 1) {
-            val y = (plot * (1 - mean / top)).toFloat()
-            drawLine(scheme.onSurface, Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
-        }
+        drawLine(scheme.outline, Offset(x0, plot), Offset(size.width, plot), 1.dp.toPx())
+        if (mean != null && known.size > 1) inset(x0, 0f, 0f, 0f) { dashes(scheme.onSurface, (plot * (1 - mean / axis.top)).toFloat()) }
     }
 }
 
@@ -331,10 +350,10 @@ fun ShadeLegend() {
     val c = LocalDataColors.current
     val primary = MaterialTheme.colorScheme.primary
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(0.0 to "0", 0.05 to "5", 0.10 to "10", 0.20 to "20", 0.40 to "40 % et plus").forEach { (v, t) ->
+        listOf(0.0 to "0", 0.05 to "5", 0.10 to "10", 0.20 to "20", 0.40 to "40 % ou +").forEach { (v, t) ->
             Box(Modifier.size(16.dp, 12.dp).background(shade(c.track, primary, v), RoundedCornerShape(3.dp)))
             Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(2.dp))
         }
     }
 }
@@ -347,21 +366,21 @@ fun TypicalDayBars(shares: Array<Double?>, firstHour: Int, lastHour: Int, modifi
     val style = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurfaceVariant)
     val high = shares.filterNotNull().maxOrNull() ?: 0.0
     val step = niceStep((high * 100).coerceAtLeast(6.0), 2)
-    val top = step * ceil(high * 100 / step).coerceAtLeast(1.0)
+    val axis = rememberScale(high * 100, step, tm, style) { "${number(it.toInt())} %" }
     val best = shares.indexOfFirst { it == high }
     Canvas(modifier.fillMaxWidth().height(130.dp).semantics { contentDescription = "Heure la plus active en moyenne : $best heures, ${percent(high)} du temps en mouvement" }) {
         val plot = size.height - 22.dp.toPx()
-        val w = size.width / (lastHour - firstHour + 1)
-        var g = step
-        while (g <= top * 1.001) { guide(tm, "${number(g.toInt())} %", style, scheme.outlineVariant, scheme.surface, (plot * (1 - g / top)).toFloat() + if (g >= top) 1f else 0f, dashed = false); g += step }
+        val x0 = axis.gutter
+        val w = (size.width - x0) / (lastHour - firstHour + 1)
+        scale(axis, scheme.outlineVariant, plot)
         for (h in firstHour..lastHour) {
             shares[h]?.let { v ->
-                val bh = (plot * v * 100 / top).toFloat().coerceAtLeast(2.dp.toPx())
-                drawRoundRect(if (h == best) scheme.primary else scheme.primary.copy(alpha = 0.42f), Offset((h - firstHour) * w + w * 0.14f, plot - bh), Size(w * 0.72f, bh), CornerRadius(4.dp.toPx()))
+                val bh = (plot * v * 100 / axis.top).toFloat().coerceAtLeast(2.dp.toPx())
+                drawRoundRect(if (h == best) scheme.primary else scheme.primary.copy(alpha = 0.42f), Offset(x0 + (h - firstHour) * w + w * 0.14f, plot - bh), Size(w * 0.72f, bh), CornerRadius(4.dp.toPx()))
             }
-            if ((h - firstHour) % 2 == 0) label(tm, "$h h", style, (h - firstHour + 0.5f) * w, plot + 4.dp.toPx())
+            if ((h - firstHour) % 2 == 0) label(tm, "$h h", style, x0 + (h - firstHour + 0.5f) * w, plot + 4.dp.toPx())
         }
-        drawLine(scheme.outline, Offset(0f, plot), Offset(size.width, plot), 1.dp.toPx())
+        drawLine(scheme.outline, Offset(x0, plot), Offset(size.width, plot), 1.dp.toPx())
     }
 }
 

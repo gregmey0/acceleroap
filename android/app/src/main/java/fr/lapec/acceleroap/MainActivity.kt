@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -78,7 +79,7 @@ fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
     NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
         tabs.forEach { t ->
             val on = t == selected
-            NavigationBarItem(selected = on, onClick = { onSelect(t) }, label = { Text(t.label, maxLines = 1) },
+            NavigationBarItem(selected = on, onClick = { onSelect(t) }, label = { Text(t.label, style = MaterialTheme.typography.labelSmall, softWrap = false, overflow = TextOverflow.Visible) },
                 icon = { AppIcon(t.icon, tint = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) })
         }
     }
