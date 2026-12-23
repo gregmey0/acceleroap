@@ -87,3 +87,47 @@ def test_bland_altman_couverture_des_ic(tmp_path):
 def test_kappa(tmp_path):
     r = js(tmp_path, "S.kappa(D)", [[20, 5], [10, 15]])
     assert np.isclose(r["po"], 0.7) and np.isclose(r["k"], 0.4)
+
+
+def test_accord_absolu(tmp_path):
+    """ICC(A,1) et son IC : valeurs de référence calculées avec pingouin."""
+    x = [301.4, 354.4, 349.0, 279.6, 288.1, 278.9, 322.8, 297.8, 329.9]
+    y = [259.2, 350.5, 325.4, 268.8, 267.1, 255.4, 307.2, 287.8, 306.0]
+    r = js(tmp_path, "S.agreement(D)", list(zip(x, y)))
+    assert np.isclose(r["icc"], 0.784825, atol=1e-6) and np.allclose([r["lo"], r["hi"]], [-0.07, 0.96], atol=0.005)
+    d = np.subtract(x, y)
+    assert np.isclose(r["mae"], np.abs(d).mean()) and np.isclose(r["rmse"], np.sqrt((d ** 2).mean()))
+    # deux appareils identiques : accord parfait, sans intervalle calculable
+    same = js(tmp_path, "S.agreement(D)", list(zip(x, x)))
+    assert same["icc"] == 1 and same["lo"] is None
+    q = [(0.975, 8, 8), (0.975, 3.7, 12), (0.5, 2, 30)]
+    assert np.allclose(js(tmp_path, "D.map(c=>S.fq(c[0],c[1],c[2]))", q), [stats.f.ppf(*c) for c in q], rtol=1e-7)
+
+
+def test_modele_mixte(tmp_path):
+    """Ordonnée aléatoire par participant, REML : comparé au calcul matriciel direct."""
+    rng = np.random.default_rng(3)
+    X, y, ids = [], [], []
+    for i in range(12):
+        u = rng.normal(0, 20)
+        for w in range(1, 5):
+            if (i * 7 + w) % 6 == 0:
+                continue                                            # des semaines manquent
+            g = i % 2
+            X.append([1, g, w, g * w])
+            y.append(round(280 + 5 * g + 2 * w + 6 * g * w + u + rng.normal(0, 10), 1))
+            ids.append(f"P{i:02d}")
+    r = js(tmp_path, "S.mixed(D[0],D[1],D[2])", [X, y, ids])
+    A, v, same = np.array(X, float), np.array(y), np.equal.outer(ids, ids)
+
+    def reml(t, full=False):
+        Vi = np.linalg.inv(np.exp(t[0]) * np.eye(len(v)) + np.exp(t[1]) * same)
+        M = A.T @ Vi @ A
+        b = np.linalg.solve(M, A.T @ Vi @ v)
+        e = v - A @ b
+        return (b, np.linalg.inv(M)) if full else np.linalg.slogdet(M)[1] - np.linalg.slogdet(Vi)[1] + e @ Vi @ e
+    best = optimize.minimize(reml, [5, 6], method="Nelder-Mead", options={"xatol": 1e-9, "fatol": 1e-11, "maxiter": 4000})
+    b, cov = reml(best.x, True)
+    assert np.allclose(r["beta"], b, atol=1e-3) and np.allclose(r["cov"], cov, rtol=1e-3)
+    assert np.allclose([r["s2"], r["su2"]], np.exp(best.x), rtol=1e-3)
+    assert np.allclose(b, [282.726, -3.331, 3.718, 5.875], atol=2e-3)        # mêmes effets avec statsmodels

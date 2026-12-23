@@ -234,11 +234,12 @@ def _scan(path: Path, tz: str):
     return info, b, keep, t0
 
 
-def read_cwa(path: str | Path, tz: str = "Europe/Paris") -> ExportData:
+def read_cwa(path: str | Path, tz: str = "Europe/Paris", correction_s: float = 0) -> ExportData:
+    """`correction_s` est ajouté à l'heure du capteur (horloge mal réglée)."""
     path = Path(path)
     info, b, keep, t0 = _scan(path, tz)
     off = utc_offset_s(float(t0[keep][0]), tz)
-    t_utc = t0 - off
+    t_utc = t0 - off + correction_s
     day_of_block = _local_dates(t_utc, tz)
     days: dict[str, DayData] = {}
     n_last = int(_u16(b[keep][-1:], 28)[0])
@@ -270,7 +271,7 @@ def read_cwa(path: str | Path, tz: str = "Europe/Paris") -> ExportData:
     return ExportData(meta=meta, days=days, sources=[str(path)])
 
 
-def peek_cwa(path: str | Path, tz: str = "Europe/Paris") -> tuple[str, list[str]]:
+def peek_cwa(path: str | Path, tz: str = "Europe/Paris", correction_s: float = 0) -> tuple[str, list[str]]:
     """Participant et dates d'un .cwa, en ne lisant que l'en-tête, le premier et le dernier
     bloc valides (rapide même pour un gros fichier)."""
     path = Path(path)
@@ -284,7 +285,7 @@ def peek_cwa(path: str | Path, tz: str = "Europe/Paris") -> tuple[str, list[str]
     pb = pb[keep]
     info = _header_info(h, pb[0])
     t = _block_times(pb, info.frequence_hz, int(_u16(pb[:1], 28)[0]))
-    t = t - utc_offset_s(float(t[0]), tz)
+    t = t - utc_offset_s(float(t[0]), tz) + correction_s
     d0, d1 = _local_dates(np.array([t.min(), t.max()]), tz)
     dates = [str(np.datetime64(int(d), "D")) for d in range(d0, d1 + 1)]
     return participant_id(path, info), dates

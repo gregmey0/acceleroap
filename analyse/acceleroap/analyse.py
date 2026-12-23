@@ -64,9 +64,9 @@ def _use_posture(meta: dict, cfg: dict) -> bool:
 def sensor_config(meta: dict, cfg: dict) -> dict:
     """Paramètres effectifs pour ce participant.
 
-    Données d'un capteur Axivity (.cwa) : la règle « téléphone posé » et la posture (propres
+    Données d'un capteur de recherche : la règle « téléphone posé » et la posture (propres
     au téléphone en poche) sont coupées, et le jeu de seuils ENMO suit l'emplacement du
-    capteur déclaré dans [axivity]. Données de téléphone : paramètres inchangés.
+    capteur, donné à l'appariement ou dans [axivity]. Données de téléphone : paramètres inchangés.
     """
     if meta.get("source") != "axivity":
         return cfg
@@ -74,7 +74,8 @@ def sensor_config(meta: dict, cfg: dict) -> dict:
     c = copy.deepcopy(cfg)
     c["non_port"]["regle_telephone_pose"] = False
     c["posture"]["active"] = False
-    c["intensite"]["jeu_enmo"] = ax["seuils_poignet"] if ax["emplacement"] == "poignet" else ax["seuils_hanche"]
+    c["axivity"]["emplacement"] = place = meta.get("emplacement_capteur") or ax["emplacement"]
+    c["intensite"]["jeu_enmo"] = ax["seuils_poignet"] if place == "poignet" else ax["seuils_hanche"]
     return c
 
 
@@ -109,6 +110,12 @@ def analyse_participant(exp, cfg: dict, log=print) -> ParticipantResult:
         resampled[date] = r
         if cfg["signal"]["autocalibration"]:
             windows.append(still_windows(r))
+    # jours de capteur hors de la comparaison : ils n'apportent que des orientations immobiles
+    if resampled and cfg["signal"]["autocalibration"]:
+        for day in exp.calibration.values():
+            t, xyz = concat_raw(day)
+            if len(t) >= fs * 60:
+                windows.append(still_windows(resample(t, xyz, fs, cfg["signal"]["trou_max_s"])))
     cal = fit_calibration(np.concatenate(windows) if windows else np.zeros((0, 3)))
     if not cfg["signal"]["autocalibration"]:
         cal.applied, cal.reason = False, "désactivée"

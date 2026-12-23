@@ -95,7 +95,15 @@ def build(root: str | Path, log=print, progress=None, cancelled=None) -> Path:
                         k = (rng.normal(0.90, 0.05) + rng.normal(0, 0.09, nm))[((t - t[0]) // 60_000).astype(int)][:, None]
                         g = np.linalg.norm(xyz, axis=1, keepdims=True) / 1000.0
                         ref = xyz * (1 + (g - 1) * k) / np.maximum(g, 0.2) + rng.normal(0, 3.0, xyz.shape)
-                        sensor[iso] = DayData(iso, [RawChunk(t, ref.astype(np.float32), iso, True)])
+                        # les deux appareils ne sont pas toujours allumés en même temps
+                        keep = np.ones(len(t), bool)
+                        if i == 3 and d == 1:
+                            keep = t > t[0] + 45 * 60_000            # capteur mis plus tard
+                        elif i == 4 and d == 0:
+                            keep = t < t[-1] - 70 * 60_000           # capteur retiré plus tôt
+                        elif i == 8 and w == 0 and d == 0:
+                            keep = t < t[0] + 14 * 60_000            # quelques minutes communes seulement
+                        sensor[iso] = DayData(iso, [RawChunk(t[keep], ref[keep].astype(np.float32), iso, True)])
             tests = {"reussi": i != 5, "couverture": 0.62 if i == 5 else 0.995, "duree_min": 30}
             meta = {"participant": pid, "fuseau": TZ, "fabricant": ["samsung", "HONOR", "Xiaomi", "Google"][i % 4],
                     "modele": "simulé", "emplacement_telephone": "poche_avant", "appli_version": "démonstration",
@@ -105,6 +113,10 @@ def build(root: str | Path, log=print, progress=None, cancelled=None) -> Path:
                     {"participant": pid, "source": "axivity", "fuseau": TZ, "fabricant": "Axivity",
                      "modele": f"AX3 n°{90000 + i}"}, sensor, [])] if sensor else []):
                 store_result(con, analyse_participant(exp, cfg, log=lambda *_: None), phash, now, len(exp.days))
+            if sensor:
+                con.execute("INSERT INTO capteurs VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (pid, f"simulation:{pid}", f"{pid}.cwa (simulé)", f"Axivity AX3 n°{90000 + i}", "hanche", 0.0,
+                             "|".join(sensor), "|".join(sensor), phash, __version__, now))
             con.commit()
             lines.append(f"{pid};{'APA-S' if apa else 'Témoin'};{'F' if rng.random() < .5 else 'H'};;02/11/2026;"
                          f"{int(rng.integers(24, 61))};{int(rng.integers(156, 188))};{int(rng.integers(54, 92))};;données simulées")

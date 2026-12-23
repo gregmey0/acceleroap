@@ -70,6 +70,7 @@ Volume : environ 8 Mo par journée de 8 h.
 | `pas` | | pas détectés (même algorithme que l'outil) |
 | `pas_compteur` | | pas du podomètre intégré |
 | `inclinaison_deg` | ° | angle entre le grand axe du téléphone et la verticale |
+| `ecart_type_max_mg` | mg | plus grand écart-type des trois axes ; repère un téléphone posé dans l'onglet *Explorer* (depuis la version 2.1 de l'appli) |
 
 Une même minute peut apparaître deux fois (pas confirmés après sa clôture) : il faut alors
 additionner les pas. L'outil recalcule tout à partir du signal brut et n'utilise ce
@@ -100,14 +101,15 @@ Depuis la version 1.2 de l'appli, le fichier de session est réécrit toutes les
 
 `meta.json` contient aussi `etat_telephone`, au moment de l'export.
 
-## Fichiers Axivity (.cwa)
+## Fichiers des capteurs (.cwa, .gt3x)
 
-L'outil d'analyse accepte aussi, à côté des archives, les fichiers `.cwa` des capteurs
+Le logiciel lit aussi, une fois ajoutés à un participant dans *Analyse comparative*, les fichiers
+`.gt3x` des capteurs ActiGraph (enregistrements de type 0 et 26) et les fichiers `.cwa` des capteurs
 Axivity AX3 / AX6 (format Open Movement : en-tête « MD », blocs « AX » de 512 octets, codage
 compressé 3 × 10 bits ou entiers 16 bits). Ils sont convertis en mg et en temps universel,
-puis suivent la même chaîne que les archives (`analyse/acceleroap/axivity.py`). Le code du
-participant est le nom du fichier. Dans les résultats, la colonne `source` (`telephone` ou
-`axivity`) distingue les deux mesures d'une même personne.
+puis suivent la même chaîne que les archives (`analyse/acceleroap/axivity.py`, `actigraph.py`). Dans la
+base, la colonne `source` distingue les deux mesures d'une même personne : `telephone`, ou `axivity`
+pour un capteur, quelle que soit sa marque.
 
 ## Code QR de réglage
 

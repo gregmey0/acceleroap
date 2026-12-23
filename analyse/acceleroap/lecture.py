@@ -105,6 +105,7 @@ class ExportData:
     days: dict[str, DayData]
     sources: list[str]
     messages: list[str] = field(default_factory=list)
+    calibration: dict[str, DayData] = field(default_factory=dict)   # jours lus pour l'étalonnage seulement
 
     @property
     def participant(self) -> str:
@@ -112,7 +113,7 @@ class ExportData:
 
     @property
     def source(self) -> str:
-        """Origine du signal : « telephone » (appli) ou « axivity » (capteur .cwa)."""
+        """Origine du signal : « telephone » (appli) ou « axivity » (capteur de recherche)."""
         return source_of(self.meta)
 
 
@@ -246,14 +247,16 @@ def peek_export(path: str | Path, cfg: dict | None = None) -> list[tuple[str, st
         src.close()
 
 
-def find_exports(folder: str | Path) -> list[Path]:
-    """Repère les exports dans un dossier : fichiers .zip, dossiers contenant meta.json et
-    fichiers Axivity .cwa."""
+def find_exports(folder: str | Path, capteurs: bool = True) -> list[Path]:
+    """Repère les exports dans un dossier : fichiers .zip, dossiers contenant meta.json et, si
+    `capteurs`, fichiers Axivity .cwa. L'étude (base.py) ne lit que les téléphones : les capteurs
+    y sont ajoutés un par un (capteurs.py)."""
     folder = Path(folder)
     if folder.is_file():
-        return [folder]
+        return [folder] if capteurs or folder.suffix.lower() != ".cwa" else []
     found: list[Path] = sorted(folder.rglob("*.zip"))
-    found += sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".cwa")
+    if capteurs:
+        found += sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".cwa")
     for meta in sorted(folder.rglob("meta.json")):
         # ignorer les dossiers situés à l'intérieur d'un autre export déjà trouvé
         found.append(meta.parent)

@@ -2,7 +2,7 @@
  * téléphones, réglages, exclusions. Présent seulement dans le logiciel (pas dans les fichiers transmis). */
 (function () {
   "use strict";
-  var A = App, h = A.h, add = A.add, btn = A.btn, ST = null, JOB = null, jeton = "", dirty = false, wasRunning = false, dismissed = false, home = false;
+  var A = App, h = A.h, add = A.add, btn = A.btn, ST = null, JOB = null, jeton = "", dirty = false, wasRunning = false, dismissed = false, home = false, toldOld = "";
   var esc = document.createElement("div");
 
   // ------------------------------------------------------------------ dialogue avec le serveur local
@@ -23,8 +23,16 @@
   function load() {
     return api("etat", null, true).then(function (s) {
       ST = s; if (!ST.etude) { A.setData(null); return welcome(); }
-      return api("donnees", null, true).then(function (d) { document.body.classList.remove("seul"); A.setData(d); var id = location.hash.slice(2), known = A.page() || id; if (!d || !d.jours.length) { if (["gens", "qr", "reglages"].indexOf(known) < 0) known = "demarrer"; } else if (!known || known === "demarrer" || home) known = "accueil"; home = false; A.setPage(known); A.render(); });
+      return api("donnees", null, true).catch(function (e) { fail(e); return null; }).then(function (d) { document.body.classList.remove("seul"); A.setData(d); var id = location.hash.slice(2), known = A.page() || id; if (!d || !d.jours.length) { if (["gens", "qr", "reglages"].indexOf(known) < 0) known = "demarrer"; } else if (!known || known === "demarrer" || home) known = "accueil"; home = false; A.setPage(known); A.render(); if (d && d.jours.length && ST.etude.a_recalculer && ST.etude.chemin !== toldOld) oldBase(); });
     }).catch(fail);
+  }
+  // base de la version 1 : lisible tout de suite, mais ses valeurs datent de l'ancien calcul
+  function oldBase() {
+    toldOld = ST.etude.chemin;
+    dialogue("Étude de l'ancienne version", h("div", null,
+      h("p", null, "Elle a été mise à niveau. Une copie de l'ancienne base est gardée à côté, sous le nom acceleroap_etude.sqlite.sauvegarde-v1.".replace("acceleroap_etude.sqlite", ST.etude.chemin.split(/[\\/]/).pop())),
+      h("p", null, "Les valeurs affichées viennent encore de l'ancien calcul. Recalculez-les à partir des archives, surtout si un téléphone et un capteur portaient le même code : ils étaient mélangés.")),
+      [["Plus tard", null, "sec"], ["Recalculer maintenant", function () { update(true); }]]);
   }
   function openStudy(p) { return api("etude/ouvrir", { chemin: p }).then(function () { A.setPage(""); history.replaceState(null, "", "#/"); return load(); }, fail); }
   function chooseStudy() {
@@ -56,8 +64,9 @@
   function jobBox() {
     var old = document.querySelector(".travail"); if (!JOB || dismissed) { if (old) old.remove(); return; }
     var open = old && old.querySelector("details") && old.querySelector("details").open, b = h("div", { class: "travail", role: "status" }), run = JOB.en_cours, r = JOB.resultat || {};
-    var pct = JOB.total ? Math.round(100 * JOB.fait / JOB.total) : null, title = run ? JOB.nom : JOB.erreur ? "Mise à jour interrompue" : JOB.annule ? "Arrêté" : r.demo ? "Démonstration prête" : (r.participants_mis_a_jour || []).length ? A.pl(r.participants_mis_a_jour.length, "participant mis à jour", "participants mis à jour") : "Aucune nouvelle journée";
+    var pct = JOB.total ? Math.round(100 * JOB.fait / JOB.total) : null, title = run ? JOB.nom : JOB.erreur ? (JOB.nom.indexOf("Appariement") === 0 ? "Appariement impossible" : "Mise à jour interrompue") : JOB.annule ? "Arrêté" : r.demo ? "Démonstration prête" : r.apparie ? r.apparie.participant + " entre dans l'étude de validation" : (r.participants_mis_a_jour || []).length ? A.pl(r.participants_mis_a_jour.length, "participant mis à jour", "participants mis à jour") : "Aucune nouvelle journée";
     add(b, h("h2", null, title)); if (run) add(b, [h("p", { class: "petit" }, JOB.annule ? "Arrêt après le participant en cours…" : JOB.texte), h("div", { class: "barre" + (pct === null ? " ind" : "") }, h("i", { style: pct === null ? null : "width:" + pct + "%" }))]);
+    if (r.apparie) add(b, h("p", null, r.apparie.minutes ? A.pl(r.apparie.journees, "journée commune", "journées communes") + ", " + G.hm(r.apparie.minutes) + " portées ensemble." : r.apparie.enregistrees >= 2 ? "Les deux appareils ont enregistré ensemble pendant " + G.hm(r.apparie.enregistrees) + ", mais " + (r.apparie.capteur_non_porte > r.apparie.enregistrees / 2 ? "le capteur semble n'avoir pas été porté" : "l'un des deux semble posé ou non porté") + " pendant ce temps. Choisissez « Enregistrés en même temps » pour les comparer quand même." : "Aucune minute enregistrée par les deux appareils à la fois : vérifiez l'horloge du capteur."));
     if (JOB.erreur) add(b, h("p", null, JOB.erreur)); if ((r.en_erreur || []).length) add(b, h("p", null, "Analyse impossible pour " + r.en_erreur.join(", ") + " : voir le journal."));
     var d = h("details", { style: "margin-top:10px" }, h("summary", { class: "petit" }, "Journal"), h("div", { class: "journal" }, JOB.journal.join("\n") || "Vide")); if (open || JOB.erreur) d.open = true; add(b, d);
     add(b, h("div", { class: "rang", style: "justify-content:flex-end" }, run ? btn("Arrêter", function () { api("annuler"); }, "sec mini") : btn("Fermer", function () { dismissed = true; jobBox(); }, "sec mini")));
@@ -65,7 +74,7 @@
   }
   function listen() {
     var es = new EventSource("/presence?jeton=" + encodeURIComponent(jeton));
-    es.onmessage = function (e) { var j = JSON.parse(e.data); if (!j) return; if (!JOB && !j.en_cours) { JOB = j; dismissed = true; return; } JOB = j; if (j.en_cours) { wasRunning = true; dismissed = false; } jobBox(); if (!j.en_cours && wasRunning) { wasRunning = false; A.say(j.erreur ? "Mise à jour interrompue" : "Mise à jour terminée"); if (!dirty) load(); } };
+    es.onmessage = function (e) { var j = JSON.parse(e.data); if (!j) return; if (!JOB && !j.en_cours) { JOB = j; dismissed = true; return; } JOB = j; if (j.en_cours) { wasRunning = true; dismissed = false; } jobBox(); if (!j.en_cours && wasRunning) { wasRunning = false; A.say(j.erreur ? j.nom + " : interrompu" : (j.resultat || {}).apparie ? "Capteur analysé" : "Mise à jour terminée"); if (!dirty) load(); } };
     es.onerror = function () { es.close(); setTimeout(function () { fetch("/api/etat", { headers: { "X-Jeton": jeton } }).then(function () { listen(); }, function () { add(document.body, h("div", { class: "travail" }, h("h2", null, "Logiciel arrêté"), h("p", null, "Fermez cette fenêtre et relancez AccéléroAP. Les données déjà analysées sont enregistrées."))); }); }, 800); };
   }
 
@@ -136,11 +145,11 @@
     var S = function (o, k, items, num) { return h("select", { onchange: function (x) { o[k] = num ? Number(x.target.value) : x.target.value; } }, items.map(function (x) { return h("option", { value: x[0], selected: String(x[0]) === String(o[k]) }, x[1]); })); };
     var src = h("div"), drawSrc = function () { src.textContent = ""; add(src, h("div", { style: "margin:0 0 10px" }, A.choix([["dossier", "Un dossier de cet ordinateur"], ["nextcloud", "Le dépôt Nextcloud"]], e.source, function (x) { e.source = x; drawSrc(); }, "Origine")));
       if (e.source === "nextcloud") add(src, h("div", { class: "form" }, champ("Adresse WebDAV du dossier de dépôt", I(e, "webdav", "text", { placeholder: "https://cloud.exemple.fr/remote.php/dav/files/identifiant/AcceleroAP_depot", spellcheck: "false" }), "Dans Nextcloud : Fichiers, Paramètres des fichiers, WebDAV. Ajoutez le nom du dossier à la fin."), champ("Votre identifiant Nextcloud", I(e, "utilisateur", "text", { style: "max-width:280px" }), "Le mot de passe d'application est demandé à la première actualisation.")));
-      else { var i = I(e, "dossier"); add(src, champ("Dossier des archives (.zip des téléphones, .cwa des capteurs Axivity)", pick(i, "dossier"))); } };
+      else { var i = I(e, "dossier"); add(src, champ("Dossier des archives des téléphones (.zip)", pick(i, "dossier"), "Les fichiers de capteurs qui s'y trouvent sont laissés de côté : ils s'ajoutent par participant dans « Analyse comparative ».")); } };
     drawSrc(); var hor = h("div", { class: "deux" }), drawHor = function () { hor.textContent = ""; if (p.periode_mode === "horaires") add(hor, [champ("De", I(p, "periode_debut", "time")), champ("À", I(p, "periode_fin", "time"))]); }; drawHor();
     var per = S(p, "periode_mode", [["enregistrement", "Toute la durée enregistrée"], ["horaires", "Seulement entre deux heures"]]); per.addEventListener("change", drawHor); var pf = I(e, "participants", "text", { placeholder: "participants.csv, à côté de la base" });
     var save = function (then) { api("etude/reglages", { etude: { titre: e.titre, source: e.source, dossier: e.dossier, webdav: e.webdav, utilisateur: e.utilisateur, axivity_emplacement: e.axivity_emplacement, participants: e.participants }, parametres: p }).then(function (s) { var old = JSON.stringify([ST.etude.parametres, ST.etude.axivity_emplacement]); ST = s; A.say("Réglages enregistrés"); var chg = old !== JSON.stringify([s.etude.parametres, s.etude.axivity_emplacement]); if (then || (chg && A.data())) { home = true; update(false); } else { A.rail(); A.go(A.data() ? "accueil" : "demarrer"); } }, fail); };
-    add(v, h("div", { class: "bloc" }, h("div", { class: "form" }, champ("Nom de l'étude", I(e, "titre"), "Affiché dans le logiciel et sur les bilans individuels."), h("fieldset", null, h("legend", null, "Où arrivent les archives"), src), h("fieldset", null, h("legend", null, "Capteurs Axivity, s'il y en a"), champ("Portés à", S(e, "axivity_emplacement", [["hanche", "la hanche"], ["poignet", "le poignet"]]), "Détermine les seuils d'intensité de ces capteurs. Sans effet sur les téléphones.")))));
+    add(v, h("div", { class: "bloc" }, h("div", { class: "form" }, champ("Nom de l'étude", I(e, "titre"), "Affiché dans le logiciel et sur les bilans individuels."), h("fieldset", null, h("legend", null, "Où arrivent les archives"), src), h("fieldset", null, h("legend", null, "Capteurs de l'analyse comparative"), champ("Portés d'habitude à", S(e, "axivity_emplacement", [["hanche", "la hanche"], ["poignet", "le poignet"]]), "Détermine leurs seuils d'intensité. Modifiable pour chaque participant, sans effet sur les téléphones.")))));
     add(v, h("div", { class: "bloc" }, h("h2", null, "Règles d'analyse"), h("p", { class: "sous petit" }, "Fixez-les avant de regarder les résultats. Tout changement recalcule la base."), h("div", { class: "form" },
       h("div", { class: "deux" }, champ("Durée de port minimale d'une journée valide (heures)", I(p, "port_min_h", "number", { min: 0.5, max: 24, step: 0.5 })), champ("Période analysée", per)), hor,
       h("div", { class: "deux" }, champ("Seuils d'intensité (ENMO) des téléphones", S(p, "jeu_enmo", [["hanche_hildebrand", "Hanche, ActiGraph (Hildebrand)"], ["hanche_geneactiv_hildebrand", "Hanche, GENEActiv (Hildebrand)"], ["poignet_hildebrand", "Poignet (Hildebrand)"]]), "Aucun de ces seuils n'a été établi pour un téléphone en poche."), champ("Classer l'intensité par tranches de", S(p, "classification_s", [[60, "60 secondes"], [5, "5 secondes"]], true)), champ("Durée minimale d'une période de MVPA (min)", I(p, "bout_mvpa_min", "number", { min: 1, max: 60 })), champ("Période sédentaire « longue » à partir de (min)", I(p, "sed_long_min", "number", { min: 5, max: 180 }))),
@@ -148,6 +157,47 @@
     add(v, h("div", { class: "rang" }, btn("Enregistrer", function () { save(false); }), btn("Enregistrer et actualiser les données", function () { save(true); }, "sec")));
     add(v, h("div", { class: "bloc", style: "margin-top:24px" }, h("h2", null, "Fichiers et autres études"), h("p", { class: "sous petit" }, ST.etude.dossier_etude), h("div", { class: "rang" }, btn("Ouvrir le dossier", function () { api("ouvrir", { quoi: "dossier" }).catch(fail); }, "sec"), A.data() && btn("Tout recalculer", function () { update(true); }, "sec"), btn("Ouvrir une autre étude", chooseStudy, "sec"), btn("Nouvelle étude", newStudy, "sec"), btn("Démonstration", demo, "nu"))));
   }
+
+  // ------------------------------------------------------------------ capteurs : étude « Validation du logiciel »
+  function pairing(p, edit) {
+    var D = A.data(), phones = A.uniq(D.jours.filter(function (d) { return d.source === "telephone"; }).map(function (d) { return d.participant; })).sort(), done = new Set(D.validation.capteurs.map(function (c) { return c.participant; }));
+    api("capteur/fichiers", null, true).then(function (r) {
+      var mine = r.capteurs.filter(function (c) { return edit && c.participant === p; }), F = mine.map(function (c) { return c.chemin; }), who = p || phones.filter(function (x) { return !done.has(x); })[0] || phones[0], days = h("small"), list = h("ul", { class: "liste", style: "margin:0" }), typed = h("input", { type: "text", placeholder: "Chemin du fichier .cwa ou .gt3x", spellcheck: "false" });
+      var sel = h("select", { disabled: edit, onchange: function () { who = sel.value; info(); } }, phones.map(function (x) { return h("option", { value: x, selected: x === who }, x + (done.has(x) && !edit ? " (déjà apparié)" : "")); }));
+      var info = function () { days.textContent = "Mesuré par son téléphone : " + D.jours.filter(function (d) { return d.participant === who && d.source === "telephone"; }).map(function (d) { return A.dm(d.date); }).join(", "); };
+      var draw = function () { list.textContent = ""; F.forEach(function (f, i) { add(list, h("li", { style: "padding:5px 0" }, h("div", { style: "overflow-wrap:anywhere" }, h("b", null, f.split(/[\\/]/).pop()), h("div", { class: "sous petit" }, f)), btn("Enlever", function () { F.splice(i, 1); draw(); }, "nu mini"))); }); };
+      var push = function (x) { x.forEach(function (f) { f = f.trim().replace(/^"|"$/g, ""); if (f && F.indexOf(f) < 0) F.push(f); }); draw(); };
+      var place = h("select", null, [["hanche", "la hanche"], ["poignet", "le poignet"]].map(function (x) { return h("option", { value: x[0], selected: x[0] === (mine[0] && mine[0].emplacement || ST.etude.axivity_emplacement) }, x[1]); })), corr = h("input", { type: "text", inputmode: "decimal", value: mine[0] ? String(mine[0].correction_s || 0).replace(".", ",") : "0", style: "max-width:120px" });
+      info(); draw();
+      dialogue(edit ? "Capteur de " + p : "Apparier un participant", h("div", { class: "form" }, champ("Participant", sel), days,
+        h("fieldset", null, h("legend", null, "Fichiers du capteur"), list, ST.dialogues ? btn("Choisir les fichiers", function () { api("parcourir", { type: "capteur", depart: F.length ? F[0].replace(/[\\/][^\\/]*$/, "") : "" }).then(function (r) { push(r.chemins || []); }, fail); }, "sec") : h("div", { class: "avec" }, typed, btn("Ajouter", function () { push([typed.value]); typed.value = ""; }, "sec")),
+          h("p", { class: "aide" }, "Axivity (.cwa) ou ActiGraph (.gt3x). Les fichiers restent où ils sont et ne sont pas modifiés. Seules les journées mesurées aussi par le téléphone sont lues.")),
+        h("div", { class: "deux" }, champ("Porté à", place), champ("Correction de l'horloge (secondes)", corr, "0 en général. À remplir si le capteur n'était pas à l'heure : elle est ajoutée à son horloge."))),
+        [["Annuler", null, "sec"], [edit ? "Relire le capteur" : "Apparier", function () { if (typed.value) push([typed.value]); if (!F.length) { A.say("Choisissez au moins un fichier"); return false; } launch(who, F, place.value, corr.value, edit); }]]);
+    }, fail);
+  }
+  function launch(p, files, place, corr, replace) { dismissed = false; A.params.vv = "jour"; A.params.vj = p; api("capteur/ajouter", { participant: p, fichiers: files, emplacement: place, correction_s: corr, remplacer: !!replace }).then(function (j) { JOB = j; wasRunning = true; jobBox(); }, fail); }
+  A.hooks.capteur = {
+    add: function (p) { pairing(p, !!p); },
+    shift: function (p, cs, lag) {
+      api("capteur/fichiers", null, true).then(function (r) {
+        var mine = r.capteurs.filter(function (c) { return c.participant === p; }), corr = (mine[0].correction_s || 0) - 60 * lag;
+        dialogue("Recaler le capteur de " + p + " ?", h("p", null, "Le capteur semble " + (lag > 0 ? "en avance" : "en retard") + " de " + A.pl(Math.abs(lag), "minute") + " sur le téléphone. Son fichier sera relu avec une correction de " + G.fmt(corr, 0) + " secondes. L'estimation est à la minute près : vérifiez ensuite que les deux courbes se superposent."), [["Annuler", null, "sec"], ["Recaler", function () { launch(p, mine.map(function (c) { return c.chemin; }), mine[0].emplacement, String(corr), true); }]]);
+      }, fail);
+    },
+    remove: function (p) { dialogue("Retirer " + p + " de l'étude de validation ?", h("p", null, "Les mesures de son capteur seront retirées de la base. Son fichier et ses journées de téléphone ne sont pas touchés : vous pourrez l'apparier de nouveau."), [["Annuler", null, "sec"], ["Retirer", function () { api("capteur/retirer", { participant: p }).then(load, fail); }]]); },
+    cut: function (p, d, a, z, on) { api("validation/plage", { participant: p, date: d, debut: a, fin: z, retirer: on }).then(function () { var R = A.data().validation.retraits; if (on) R.push([p, d, a, z]); else A.data().validation.retraits = R.filter(function (r) { return !(r[0] === p && r[1] === d && r[2] === a && r[3] === z); }); A.say(on ? "Plage retirée des deux appareils" : "Plage rétablie"); A.body(); }, fail); }
+  };
+
+  A.hooks.classes = {
+    grid: function (days) { api("classes/grille", { journees: days }).then(function (r) { dialogue("Grille créée", h("p", { style: "overflow-wrap:anywhere" }, "Remplissez la colonne « observation », enregistrez au format CSV, puis revenez ici. Fichier : " + r.chemin), [["Fermer", null, "sec"], ["Ouvrir le dossier", function () { api("ouvrir", { quoi: "classes" }).catch(fail); }]]); }, fail); },
+    learn: function (done) {
+      var run = function (f) { if (!f) return; A.say("Apprentissage en cours"); api("classes/apprendre", { chemin: f }).then(done, fail); };
+      if (ST.dialogues) return api("parcourir", { type: "csv", depart: ST.etude.dossier_etude }).then(function (r) { run(r.chemin); }, fail);
+      var i = h("input", { type: "text", placeholder: "Chemin de la grille remplie (.csv)" }); dialogue("Grille remplie", champ("Fichier CSV", i), [["Annuler", null, "sec"], ["Apprendre", function () { run(i.value.trim()); }]]);
+    },
+    open: function () { api("ouvrir", { quoi: "classes" }).catch(fail); }
+  };
 
   // ------------------------------------------------------------------ branchement dans la page
   A.register({ id: "demarrer", t: "Démarrer", ico: "accueil", grp: "Étude", f: pageStart, data: false, vide: true, avant: "accueil", sous: "" });
@@ -171,5 +221,5 @@
   addEventListener("beforeunload", function (e) { if (dirty) e.preventDefault(); });
 
   var m = /jeton=([\w-]+)/.exec(location.hash); try { jeton = m ? m[1] : sessionStorage.getItem("jeton") || ""; sessionStorage.setItem("jeton", jeton); } catch (e) { jeton = m ? m[1] : ""; }
-  history.replaceState(null, "", "#/"); load().then(listen);
+  if (m) history.replaceState(null, "", "#/"); load().then(listen);
 })();

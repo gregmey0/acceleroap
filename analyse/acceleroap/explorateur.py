@@ -318,9 +318,11 @@ def _pretty(key: str) -> str:
 
 def build_payload(days: pd.DataFrame, hourly: pd.DataFrame, cfg: dict, participants: pd.DataFrame | None = None,
                   minutes: pd.DataFrame | None = None, quality: list[dict] | None = None, titre: str = "",
-                  archives: dict | None = None, parametres_courants: str = "") -> dict:
+                  archives: dict | None = None, parametres_courants: str = "", capteurs: list[dict] | None = None,
+                  retraits: pd.DataFrame | None = None) -> dict:
     """Tout ce dont la page de résultats a besoin."""
-    from .accord import agreement_days
+    from . import accord
+    from .capteurs import dump
     from .analyse import sensor_config
     days = days.drop(columns=[c for c in days.columns if c in _DROP], errors="ignore").copy()
     if "source" not in days:
@@ -408,7 +410,10 @@ def build_payload(days: pd.DataFrame, hourly: pd.DataFrame, cfg: dict, participa
         "groupements": groupings,
         "variables": variables,
         "qualite": quality or [],
-        "accord": agreement_days(minutes),
+        "validation": {
+            "jours": accord.encode(accord.paired_days(minutes, cfg, capteurs)), "capteurs": dump(capteurs or []),
+            "retraits": [[*k, *v] for k, vs in accord.cuts_of(retraits).items() for v in vs],
+            "indicateurs": [{"k": k, "label": lab, "unit": u} for k, lab, u in accord.INDICATORS], "regles": accord.rules(cfg)},
         "archives": archives or {},
         "minutes": encode_minutes(minutes),
         "seuils": {"telephone": thresholds({}), "axivity": thresholds({"source": "axivity"})},
@@ -424,7 +429,8 @@ def render_page(payload: dict | None, vue: str = "") -> str:
         return (STATIC / name).read_text(encoding="utf-8")
     font = base64.b64encode((STATIC / "atkinson-hyperlegible-next.woff2").read_bytes()).decode("ascii")
     data = "null" if payload is None else json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    scripts = static("graphes.js") + "\n" + static("resultats.js") + "\n" + (static("etude.js") if payload is None else "")
+    scripts = static("graphes.js") + "\n" + static("resultats.js") + "\n" + static("validation.js") + "\n" + static("avance.js") + "\n" \
+        + (static("etude.js") if payload is None else "if (DATA) App.start();")
     return (static("page.html")
             .replace("/*__CSS__*/", static("page.css").replace("__POLICE__", font))
             .replace("/*__STATS__*/", static("stats.js"))

@@ -21,6 +21,7 @@ import datetime as dt
 import hashlib
 import json
 import math
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -28,9 +29,11 @@ import pandas as pd
 
 from . import __version__
 from .analyse import MINUTE_COLUMNS, analyse_participant, participant_summary
+from .capteurs import EXTENSIONS, pairs
+from .capteurs import refresh as refresh_sensors
 from .lecture import find_exports, merge_exports, peek_export, read_export
 
-SCHEMA = 2
+SCHEMA = 3
 DATA_TABLES = ("jours", "profil_horaire", "minutes", "qualite")
 _STAMP = ["analyse_le", "version_outil", "parametres"]
 
@@ -108,7 +111,7 @@ def _store(con, table: str, df: pd.DataFrame, pid: str, source: str, keep_dates:
 
 # --------------------------------------------------------------------------- schéma
 def _prepare(con, log) -> bool:
-    """Crée ou met à niveau le schéma. Renvoie True si tout doit être recalculé."""
+    """Crée ou met à niveau le schéma. Renvoie True si la base venait de la version 1."""
     con.execute("CREATE TABLE IF NOT EXISTS infos (cle TEXT PRIMARY KEY, valeur TEXT)")
     migrated = False
     if _table_exists(con, "jours") and "source" not in _columns(con, "jours"):
@@ -125,19 +128,101 @@ def _prepare(con, log) -> bool:
             con.execute(pd.io.sql.get_schema(df, t, keys=KEYS[t], con=con))
             df.to_sql(t, con, if_exists="append", index=False)
         migrated = True
+        con.execute("INSERT OR REPLACE INTO infos VALUES ('a_recalculer', '1')")
     con.execute("""CREATE TABLE IF NOT EXISTS fichiers (
         chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)""")
     have = _columns(con, "fichiers")
     if "sources" not in have:
+        # version 1 : la source n'était pas notée. Elle se déduit du type de fichier ; l'empreinte est
+        # vidée pour que l'archive soit relue. La ligne reste : si l'archive n'est plus dans le dossier,
+        # ses journées seront conservées.
         con.execute("ALTER TABLE fichiers ADD COLUMN sources TEXT")
-        con.execute("DELETE FROM fichiers")   # relues : la source n'était pas notée
+        for chemin, parts in con.execute("SELECT chemin, participants FROM fichiers").fetchall():
+            src = "axivity" if str(chemin).lower().endswith(".cwa") else "telephone"
+            con.execute("UPDATE fichiers SET empreinte='', sources=? WHERE chemin=?",
+                        ("|".join(src for _ in _split(parts)), chemin))
     if "absente" not in have:
         con.execute("ALTER TABLE fichiers ADD COLUMN absente INTEGER DEFAULT 0")
     con.execute("""CREATE TABLE IF NOT EXISTS exclusions (
         participant TEXT, source TEXT, date TEXT, motif TEXT, le TEXT,
         PRIMARY KEY (participant, source, date))""")
+    if not _table_exists(con, "capteurs"):
+        con.execute("""CREATE TABLE capteurs (
+            participant TEXT, chemin TEXT, nom TEXT, modele TEXT, emplacement TEXT, correction_s REAL,
+            jours_fichier TEXT, jours_lus TEXT, parametres TEXT, version_outil TEXT, ajoute_le TEXT,
+            PRIMARY KEY (participant, chemin))""")
+        _convert_sensors(con, log)
+    con.execute("""CREATE TABLE IF NOT EXISTS retraits (
+        participant TEXT, date TEXT, debut INTEGER, fin INTEGER, le TEXT,
+        PRIMARY KEY (participant, date, debut, fin))""")
     con.execute("INSERT OR REPLACE INTO infos VALUES ('schema', ?)", (str(SCHEMA),))
     return migrated
+
+
+def _convert_sensors(con, log) -> None:
+    """Jusqu'à la version 2.0, les .cwa du dossier des archives étaient analysés avec les téléphones.
+    Ceux d'un participant qui a aussi un téléphone deviennent des appariements ; les autres ne sont
+    plus montrés (l'étude ne porte que sur les téléphones), mais restent dans la base."""
+    phones = {r[0] for r in con.execute("SELECT DISTINCT participant FROM jours WHERE source='telephone'")} \
+        if _table_exists(con, "jours") else set()
+    rows = con.execute("SELECT chemin, participants, sources, dates FROM fichiers").fetchall()
+    for _, parts, sources, _d in rows:
+        phones |= {p for p, s in _split_keys(parts, sources) if s == "telephone"}
+    for chemin, parts, sources, dates in rows:
+        if not str(chemin).lower().endswith(".cwa"):
+            continue
+        for pid, _s in _split_keys(parts, sources):
+            if pid in phones:
+                con.execute("INSERT OR REPLACE INTO capteurs VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            (pid, chemin, Path(chemin.replace("\\", "/")).name, "Axivity", "", 0.0, dates or "", dates or "", "",
+                             "", dt.datetime.now().isoformat(timespec="seconds")))
+                log(f"  {pid} : le capteur {Path(chemin).name} est apparié à son téléphone")
+        con.execute("DELETE FROM fichiers WHERE chemin=?", (chemin,))
+
+
+def upgrade(db_path: str | Path, log=lambda *_: None) -> Path | None:
+    """Met à niveau une base de la version 1, si c'en est une. Renvoie la copie de l'ancienne base.
+
+    Le travail se fait sur un double, recopié à la fin : une interruption laisse la base intacte.
+    """
+    db_path = Path(db_path)
+    if not db_path.exists():
+        return None
+    con = sqlite3.connect(db_path)
+    try:
+        if not _table_exists(con, "jours") or "source" in _columns(con, "jours"):
+            if _table_exists(con, "fichiers") and not _table_exists(con, "capteurs"):
+                _prepare(con, log)            # version 2.0 : seules des tables sont ajoutées
+                con.commit()
+            return None
+    finally:
+        con.close()
+    backup = db_path.with_name(db_path.name + ".sauvegarde-v1")
+    double = db_path.with_name(db_path.name + ".mise-a-niveau")
+    try:
+        shutil.copy2(db_path, double)
+        con = sqlite3.connect(double)
+        try:
+            _prepare(con, log)
+            con.commit()
+        finally:
+            con.close()
+        if not backup.exists():
+            shutil.copy2(db_path, backup)
+        # Copie en une seule transaction, plutôt qu'un remplacement de fichier : Windows le refuse
+        # dès qu'un autre programme (synchronisation, antivirus) a la base ouverte.
+        src, dst = sqlite3.connect(double), sqlite3.connect(db_path, timeout=20)
+        try:
+            src.backup(dst)
+        finally:
+            src.close()
+            dst.close()
+    finally:
+        try:
+            double.unlink(missing_ok=True)
+        except OSError:                       # encore lu par un autre programme : sans conséquence
+            pass
+    return backup
 
 
 # --------------------------------------------------------------------------- mise à jour
@@ -149,10 +234,12 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     out_dir = db_path.parent
+    upgrade(db_path, log)
     con = sqlite3.connect(db_path)
     try:
-        full = _prepare(con, log) or full
+        _prepare(con, log)
         infos = dict(con.execute("SELECT cle, valeur FROM infos"))
+        full = full or infos.get("a_recalculer") == "1"
         phash = _params_hash(cfg)
         if infos.get("parametres", phash) != phash and not full:
             log("Les paramètres d'analyse ont changé : la base est recalculée.")
@@ -167,7 +254,11 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
         known = {r[0]: {"fp": r[1], "keys": _split_keys(r[2], r[3]), "dates": _split(r[4]), "absente": bool(r[5])}
                  for r in con.execute("SELECT chemin, empreinte, participants, sources, dates, absente FROM fichiers")}
         by_fp = {v["fp"]: k for k, v in known.items()}
-        paths = find_exports(input_dir)
+        paths = find_exports(input_dir, capteurs=False)
+        others = [p.name for p in Path(input_dir).rglob("*") if p.suffix.lower() in EXTENSIONS] if Path(input_dir).is_dir() else []
+        if others:
+            log(f"{len(others)} fichier(s) de capteur laissé(s) de côté : l'étude lit les téléphones. "
+                "Pour comparer un participant, ajoutez son fichier dans la page « Analyse comparative ».")
         now = dt.datetime.now().isoformat(timespec="seconds")
         present: dict[str, dict] = {}
         touched: set[tuple[str, str]] = set()
@@ -240,10 +331,12 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
                             "VALUES (?,?,?,?,?,?,0)", pending.pop(key))
             con.commit()
 
+        refresh_sensors(con, cfg, phash, full, log, step, stop)
         if not failed:
             for k, v in (("parametres", phash), ("version_outil", __version__),
                          ("parametres_json", json.dumps(cfg, ensure_ascii=False, default=str))):
                 con.execute("INSERT OR REPLACE INTO infos VALUES (?, ?)", (k, v))
+            con.execute("DELETE FROM infos WHERE cle='a_recalculer'")
         con.execute("INSERT OR REPLACE INTO infos VALUES ('derniere_mise_a_jour', ?)", (now,))
         con.commit()
         step(1, 1, "Écriture des résultats")
@@ -320,6 +413,7 @@ def store_result(con, r, phash: str, now: str, n_files: int, keep: set[str] = fr
 # --------------------------------------------------------------------------- exclusions
 def set_exclusion(db_path: str | Path, participant: str, source: str, date: str, motif: str | None) -> None:
     """Exclut une journée (date) ou tout un participant (date vide) ; motif None : réintègre."""
+    upgrade(db_path)
     con = sqlite3.connect(db_path)
     try:
         _prepare(con, lambda *_: None)
@@ -353,7 +447,14 @@ def read_tables(con) -> dict[str, pd.DataFrame]:
          "qualite": table("qualite", "participant, source"),
          "fichiers": table("fichiers", "vu_le"),
          "exclusions": table("exclusions", "participant, source, date"),
-         "infos": table("infos", "cle")}
+         "infos": table("infos", "cle"),
+         "retraits": table("retraits", "participant, date, debut")}
+    t["capteurs"] = pairs(con) if _table_exists(con, "capteurs") else None
+    if t["capteurs"] is not None:             # l'étude ne montre que les téléphones et leurs capteurs appariés
+        paired = {r["participant"] for r in t["capteurs"]}
+        for name in DATA_TABLES:
+            if not t[name].empty:
+                t[name] = t[name][(t[name]["source"] == "telephone") | t[name]["participant"].isin(paired)].reset_index(drop=True)
     if not t["jours"].empty:
         t["jours"]["jour_valide"] = t["jours"]["jour_valide"].astype(bool)
         t["jours"] = _apply_exclusions(t["jours"], t["exclusions"])
@@ -376,7 +477,8 @@ def study_payload(tables: dict, cfg: dict, participants_file=None, titre: str = 
                          minutes=tables["minutes"], quality=qual, titre=titre,
                          archives={"presentes": int((files["absente"].fillna(0) == 0).sum()) if not files.empty else 0,
                                    "absentes": int((files["absente"].fillna(0) == 1).sum()) if not files.empty else 0},
-                         parametres_courants=infos.get("parametres", ""))
+                         parametres_courants=infos.get("parametres", ""), capteurs=tables.get("capteurs"),
+                         retraits=tables.get("retraits"))
 
 
 def export_results(con, out_dir: Path, db_path: Path, cfg: dict, log, depot=None, titre: str = "") -> dict | None:
@@ -391,11 +493,15 @@ def export_results(con, out_dir: Path, db_path: Path, cfg: dict, log, depot=None
     if cfg["sorties"]["excel"]:
         from .dictionnaire import dictionary_frame
         xlsx = Path(db_path).with_suffix(".xlsx")
+        from . import accord
+        valid = accord.table(accord.paired_days(t["minutes"], cfg, t["capteurs"]), cfg, t["retraits"],
+                             {(p, d) for p, d, x in zip(days["participant"], days["date"], days["exclu"]) if x})
         part = participant_summary(days[~days["exclu"]].drop(columns=_STAMP + ["exclu"], errors="ignore"))
         try:
             with pd.ExcelWriter(xlsx, engine="openpyxl") as xw:
                 for name, df in (("jours", days), ("participants", part), ("profil_horaire", t["profil_horaire"]),
                                  ("qualite", t["qualite"]), ("exclusions", t["exclusions"]),
+                                 *([("validation_logiciel", valid)] if len(valid) else []),
                                  ("archives_recues", t["fichiers"]), ("dictionnaire", dictionary_frame(cfg))):
                     df.to_excel(xw, sheet_name=name, index=False)
                     _format_sheet(xw.sheets[name])

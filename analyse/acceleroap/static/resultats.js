@@ -5,7 +5,7 @@ var App = (function () {
   var fmt = G.fmt, fu = G.fu, hm = G.hm;
   var DOW = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"], DOW3 = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
   var MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-  var SRC = { telephone: "Téléphone", axivity: "Axivity" };
+  var SRC = { telephone: "Téléphone", axivity: "Capteur" };
   var D = null, VAR = {}, INFO = {}, PARTS = [], SOURCES = [], WEEKS = [], S = {}, P = {}, page = "", decoded = {}, pages = [], hooks = {};
 
   // ------------------------------------------------------------------ outils
@@ -21,13 +21,15 @@ var App = (function () {
     return e;
   }
   function add(e) { for (var i = 1; i < arguments.length; i++) one(e, arguments[i]); }
-  function one(e, c) { if (c === null || c === undefined || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { one(e, x); }); else e.appendChild(c.nodeType ? c : document.createTextNode(String(c))); }
+  function one(e, c) { if (c === null || c === undefined || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { one(e, x); }); else e.appendChild(c.nodeType ? c : document.createTextNode(typo(String(c)))); }
+  // espaces insécables : ponctuation double, guillemets, nombres et unités
+  function typo(t) { return t.replace(/ ([:;?!%»])/g, "\u00a0$1").replace(/« /g, "«\u00a0").replace(/(\d) (min|h|mg|pas|pts)\b/g, "$1\u00a0$2"); }
   var ICO = {
     accueil: "M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3.5v-5h-5v5H4a1 1 0 0 1-1-1z", gens: "M7.5 9.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 17c0-3 2.4-5 5.5-5s5.5 2 5.5 5M13 4a3 3 0 0 1 0 5.4M14.5 12.3c2.100.6 3.500 2.300 3.500 4.700",
     suivi: "M4 4.500h12a1 1 0 0 1 1 1V16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.500a1 1 0 0 1 1-1zM3 8.500h14M7 2.800v3M13 2.800v3M7.500 12.800l1.800 1.800 3.400-3.600", jour: "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM10 6v4.200l2.800 1.800",
     desc: "M3 17h14M5 14V9M9 14V5M13 14v-3.500M16.500 14V7", comp: "M3 15l4-5 3.500 3L17 5M12.500 5H17v4.500", accord: "M3 17 17 3M5.500 12.500v.01M9 12v.01M10 8.500v.01M13 8.500v.01M14.500 4.500v.01",
     bilan: "M5 3h7l4 4v9.500a.5.5 0 0 1-.5.5h-10.500a.5.5 0 0 1-.5-.5v-13A.5.5 0 0 1 5 3zM12 3v4h4M7.500 11h5M7.500 14h3.500", table: "M3 4.500h14v11.500H3zM3 8.500h14M3 12.200h14M8 4.500v11.500",
-    qr: "M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h2v2h-2zM15.500 15.500H17V17h-1.500zM12 17h1M17 12v1", regl: "M3 6h8M15 6h2M3 14h2M9 14h8M13 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+    avance: "M3 5h7M14 5h3M3 10h2M9 10h8M3 15h9M16 15h1M12 3.200v3.600M7 8.200v3.600M14 13.200v3.600", qr: "M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h2v2h-2zM15.500 15.500H17V17h-1.500zM12 17h1M17 12v1", regl: "M3 6h8M15 6h2M3 14h2M9 14h8M13 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7 16a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     ok: "M10 17.500a7.500 7.500 0 1 0 0-15 7.500 7.500 0 0 0 0 15zM6.500 10.200l2.500 2.500 4.700-5", att: "M10 3 18 16.500H2zM10 8v4M10 14.200v.01", ale: "M10 17.500a7.500 7.500 0 1 0 0-15 7.500 7.500 0 0 0 0 15zM7.200 7.200l5.600 5.600M12.800 7.200l-5.600 5.600", info: "M10 17.500a7.500 7.500 0 1 0 0-15 7.500 7.500 0 0 0 0 15zM10 9.200v4.500M10 6.300v.01",
     maj: "M16.500 8A7 7 0 0 0 4 6.200M3.500 12A7 7 0 0 0 16 13.800M4 2.800v3.500h3.500M16 17.200v-3.500h-3.500", imp: "M6 7V3h8v4M6 14H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2M6 11.500h8V17H6z", bas: "M10 3v9.500M6 9l4 4 4-4M4 16.500h12", neu: "M6 10h8M10 17.500a7.500 7.500 0 1 0 0-15 7.500 7.500 0 0 0 0 15z"
   };
@@ -43,9 +45,14 @@ var App = (function () {
   function uniq(a) { return Array.from(new Set(a)); }
   function fP(p) { return !isFinite(p) ? "p non calculable" : p < 0.001 ? "p\u00a0<\u00a00,001" : "p\u00a0=\u00a0" + fmt(p, 3); }
   function sgn(v, d) { return (v > 0 ? "+" : "") + fmt(v, d); }
-  function su(v, u) { return (v > 0 ? "+" : "") + fu(v, u); }
+  function su(v, u) { var t = fu(v, u); return (v > 0 && /[1-9]/.test(t) ? "+" : "") + t; }
   function wk(w) { return w <= 0 ? "Avant inclusion" : "Semaine " + w; }
   var sayT; function say(t) { var a = $("annonces"); a.textContent = t; a.className = "vu"; clearTimeout(sayT); sayT = setTimeout(function () { a.className = ""; }, 3500); }
+
+  function csv(head, rows, name) {   // format lu directement par Excel en français
+    var q = function (x) { x = x && typeof x === "object" ? x.v : x; if (x === null || x === undefined || typeof x === "number" && !isFinite(x)) return ""; if (typeof x === "number") return String(Math.round(x * 1e4) / 1e4).replace(".", ","); x = String(x); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[;"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+    G.save(new Blob(["\ufeff" + [head.join(";")].concat(rows.map(function (r) { return r.map(q).join(";"); })).join("\r\n")], { type: "text/csv;charset=utf-8" }), "acceleroap_" + name + ".csv");
+  }
 
   // ------------------------------------------------------------------ données
   function setData(d) {
@@ -55,7 +62,8 @@ var App = (function () {
     D.participants.forEach(function (p) { INFO[p.participant] = p; });
     var old = new Set(PARTS), oldSel = S.parts;
     PARTS = uniq(D.jours.map(function (x) { return x.participant; })).sort();
-    SOURCES = ["telephone", "axivity"].filter(function (s) { return D.jours.some(function (x) { return x.source === s; }); });
+    // les résultats portent sur les téléphones ; les capteurs servent à l'analyse comparative
+    SOURCES = [D.jours.some(function (x) { return x.source === "telephone"; }) ? "telephone" : "axivity"];
     WEEKS = uniq(D.jours.map(function (x) { return x.semaine_etude; }).filter(function (w) { return w !== null && w !== undefined; })).sort(function (a, b) { return a - b; });
     if (!S.parts) reset();
     else {   // actualisation : on garde les filtres, les nouveaux participants sont inclus
@@ -65,7 +73,7 @@ var App = (function () {
     }
   }
   function reset() {
-    S = { src: SOURCES[0] || "telephone", parts: new Set(PARTS), groups: {}, dows: new Set([0, 1, 2, 3, 4, 5, 6]), weeks: new Set(WEEKS), from: "", to: "", valid: true, norm: S.norm || false };
+    S = { src: SOURCES[0] || "telephone", parts: new Set(PARTS), groups: {}, dows: new Set([0, 1, 2, 3, 4, 5, 6]), weeks: new Set(WEEKS), from: "", to: "", valid: true, port: 0, norm: S.norm || false };
   }
   function status(d) {   // v valide, i incomplète, k trop courte, x exclue
     if (d.exclu) return "x"; if (d.jour_valide === false) return "k";
@@ -83,7 +91,8 @@ var App = (function () {
     return partOk(d.participant) && !(w >= 0 && !S.dows.has(w)) && !(S.from && d.date < S.from) && !(S.to && d.date > S.to) &&
       !(d.semaine_etude !== null && d.semaine_etude !== undefined && !S.weeks.has(d.semaine_etude));
   }
-  function sel(src) { return D.jours.filter(function (d) { return d.source === (src || S.src) && inRange(d) && !d.exclu && (!S.valid || d.jour_valide !== false); }); }
+  function longEnough(d) { return S.port ? (num(d.duree_port_min) || 0) >= S.port : !S.valid || d.jour_valide !== false; }
+  function sel(src) { return D.jours.filter(function (d) { return d.source === (src || S.src) && inRange(d) && !d.exclu && longEnough(d); }); }
   function val(d, k) {
     var v = num(d[k]); if (v === null || !S.norm || !(VAR[k] || {}).norm) return v;
     var w = num(d.duree_port_min); return w >= 60 ? v * 480 / w : null;
@@ -113,7 +122,7 @@ var App = (function () {
   function alerts() {
     var out = [], push = function (k, t, sub, go) { out.push({ k: k, t: t, sub: sub, go: go }); };
     if (!D) return out;
-    var act = D.jours.filter(function (d) { return !d.exclu; });
+    var act = D.jours.filter(function (d) { return !d.exclu && d.source === SOURCES[0]; });
     byPart(act.filter(function (d) { return status(d) === "i"; })).forEach(function (ds, p) {
       var g = ds.reduce(function (a, d) { return a + (num(d.duree_sans_donnees_min) || 0); }, 0);
       push("att", p + " : " + pl(ds.length, "journée incomplète", "journées incomplètes"), hm(g) + " sans données (" + ds.map(djm).join(", ") + "). Le téléphone a cessé de mesurer.", ["jour", { p: p, d: ds[0].date, s: ds[0].source }]);
@@ -128,7 +137,7 @@ var App = (function () {
       if (bad.length) push("ale", q.participant + " : téléphone à régler", bad.join(", ").replace(/^./, function (c) { return c.toUpperCase(); }) + ".", ["suivi"]);
       if (q.messages) push("att", q.participant + " : message de l'analyse", q.messages, ["suivi"]);
     });
-    D.accord.forEach(function (a) { if (a.decalage_min) push("att", a.participant + " : horloges décalées de " + pl(Math.abs(a.decalage_min), "minute"), "Le " + dm(a.date) + ", le téléphone et le capteur Axivity ne sont pas à la même heure : la comparaison minute par minute est faussée.", ["accord"]); });
+    byPart(hooks.lags ? hooks.lags() : []).forEach(function (x, p) { push("att", p + " : horloges décalées de " + pl(Math.abs(x[0].decalage_min), "minute"), "Le " + x.map(function (e) { return dm(e.date); }).join(", ") + ", le téléphone et le capteur ne sont pas à la même heure : la comparaison minute par minute est faussée.", ["accord", { vv: "jour", vj: p + "|" + x[0].date }]); });
     if (D.fiche.length) {
       var f = new Set(D.fiche), miss = PARTS.filter(function (p) { return !f.has(p); }), none = D.fiche.filter(function (p) { return PARTS.indexOf(p) < 0; });
       if (miss.length) push("att", pl(miss.length, "code absent de la fiche", "codes absents de la fiche"), miss.join(", ") + ". Faute de frappe sur le téléphone, ou participant à ajouter.", ["gens"]);
@@ -172,9 +181,13 @@ var App = (function () {
     add(bar, pop(per ? "Du " + (S.from ? dm(S.from) : "début") + " au " + (S.to ? dm(S.to) : "dernier jour") : "Toute la période", per, function (m) {
       ["from", "to"].forEach(function (k, i) { add(m, h("label", { class: "ch", style: "margin-bottom:8px" }, h("span", null, i ? "Jusqu'au" : "À partir du"), h("input", { type: "date", value: S[k], min: ds[0], max: ds[ds.length - 1], onchange: function (e) { S[k] = e.target.value; refresh(); } }))); });
     }));
-    var dOn = S.dows.size < 7 || !S.valid || S.weeks.size < WEEKS.length;
-    add(bar, pop(dOn ? "Jours filtrés" : "Jours valides", dOn, function (m) {
-      add(m, check("Journées valides seulement (au moins " + fmt(D.reglages.port_min_h) + " h de port)", S.valid, function (v) { S.valid = v; }));
+    var dOn = S.dows.size < 7 || pg.valid !== false && (!S.valid || S.port) || S.weeks.size < WEEKS.length;
+    add(bar, pop(S.port && pg.valid !== false ? "Au moins " + hm(S.port) + " de port" : dOn ? "Jours filtrés" : pg.valid === false ? "Tous les jours" : "Jours valides", dOn, function (m) {
+      if (pg.valid !== false) {
+        add(m, h("h3", null, "Durée de port"));
+        [["v", "Règle de l'étude (au moins " + fmt(D.reglages.port_min_h) + " h)"], ["t", "Toutes les journées"], ["p", "Une autre durée minimale"]].forEach(function (o) { add(m, h("label", { class: "case" }, h("input", { type: "radio", name: "port", checked: o[0] === (S.port ? "p" : S.valid ? "v" : "t"), onchange: function () { S.valid = o[0] === "v"; S.port = o[0] === "p" ? Math.max(1, Math.round(Number(pi.value) || 60)) : 0; pi.disabled = o[0] !== "p"; refresh(); } }), h("span", null, o[1]))); });
+        var pi = h("input", { type: "number", min: 1, max: 1440, step: 1, value: S.port || 60, disabled: !S.port, "aria-label": "Durée minimale en minutes", style: "width:90px", oninput: function () { var x = Math.round(Number(pi.value)); if (x >= 1 && x <= 1440) { S.port = x; refresh(); } } }); add(m, h("label", { class: "rang", style: "align-items:center;padding-left:25px;gap:8px" }, pi, "minutes, dès 1"));
+      }
       add(m, h("h3", null, "Jours de la semaine")); add(m, h("div", { class: "grille7" }, DOW3.map(function (n, i) { return check(n, S.dows.has(i), function (v) { if (v) S.dows.add(i); else S.dows.delete(i); }); })));
       if (WEEKS.length > 1) { add(m, h("h3", null, "Semaines d'étude")); add(m, setCheck(m, WEEKS, S.weeks, wk)); }
     }));
@@ -182,7 +195,7 @@ var App = (function () {
     add(bar, h("span", { class: "res", id: "res" })); count();
     if (S.parts.size !== PARTS.length || gOn || per || dOn) add(bar, btn("Tout réafficher", function () { reset(); render(); }, "nu mini"));
   }
-  function count() { var e = $("res"); if (!e) return; var d = sel(), all = D.jours.filter(function (x) { return x.source === S.src && inRange(x); }); e.textContent = pl(uniq(d.map(function (x) { return x.participant; })).length, "participant") + ", " + pl(d.length, "journée") + (all.length > d.length ? " (" + pl(all.length - d.length, "écartée") + ")" : ""); }
+  function count() { var e = $("res"); if (!e || cur().valid === false) return; var d = sel(), all = D.jours.filter(function (x) { return x.source === S.src && inRange(x); }); e.textContent = pl(uniq(d.map(function (x) { return x.participant; })).length, "participant") + ", " + pl(d.length, "journée") + (all.length > d.length ? " (" + pl(all.length - d.length, "écartée") + ")" : ""); }
   function refresh() { count(); body(); }
   function choix(items, on, f, label) { return h("div", { class: "choix", role: "group", "aria-label": label }, items.map(function (x) { return h("button", { type: "button", "aria-pressed": String(x[0] === on), onclick: function () { if (x[0] !== on) f(x[0]); } }, x[1]); })); }
   function select(label, items, on, f) { return h("label", { class: "ch" }, h("span", null, label), h("select", { onchange: function (e) { f(e.target.value); } }, items.map(function (x) { return x.opts ? h("optgroup", { label: x.label }, x.opts.map(opt)) : opt(x); }))); function opt(x) { return h("option", { value: x[0], selected: String(x[0]) === String(on) }, x[1]); } }
@@ -216,7 +229,7 @@ var App = (function () {
       Array.prototype.forEach.call(head.children, function (th, i) { th.setAttribute("aria-sort", st && st[0] === i ? (st[1] > 0 ? "ascending" : "descending") : "none"); });
     };
     cols.forEach(function (c, i) { add(head, h("th", { class: (c.g ? "g " : "") + (c.large ? "large " : "") + (c.fixe ? "fixe" : "") || null, title: c.def || null, scope: "col" }, o.tri === false ? c.t : h("button", { type: "button", onclick: function () { st = st && st[0] === i ? [i, -st[1]] : [i, c.g ? 1 : -1]; draw(); } }, c.t))); });
-    draw(); return h("div", { class: "cadre", tabindex: 0, style: o.haut ? "max-height:" + o.haut : null }, h("table", null, h("thead", null, head), tb));
+    draw(); return h("div", { class: "cadre" + (o.serre ? " serre" : ""), tabindex: 0, style: o.haut ? "max-height:" + o.haut : null }, h("table", null, h("thead", null, head), tb));
   }
 
   // ------------------------------------------------------------------ vue d'ensemble
@@ -278,14 +291,15 @@ var App = (function () {
     var all = D.jours; if (P.p === undefined || PARTS.indexOf(P.p) < 0) P.p = PARTS[0];
     var mine = all.filter(function (d) { return d.participant === P.p; }).sort(function (a, b) { return a.date === b.date ? (a.source < b.source ? 1 : -1) : a.date < b.date ? -1 : 1; });
     var x = mine.filter(function (d) { return d.date === P.d && (!P.s || d.source === P.s); })[0] || mine.filter(function (d) { return d.source === S.src; }).pop() || mine[mine.length - 1]; P.d = x.date; P.s = x.source;
-    var i = mine.indexOf(x), step = function (k) { return function () { var y = mine[i + k]; P.d = y.date; P.s = y.source; body(); }; };
+    var both = mine.some(function (d) { return d.source !== mine[0].source; }), i = mine.indexOf(x), step = function (k) { return function () { var y = mine[i + k]; P.d = y.date; P.s = y.source; body(); }; };
     add(v, h("div", { class: "rang", style: "margin-bottom:16px" }, select("Participant", PARTS.map(function (p) { return [p, p]; }), P.p, function (p) { P.p = p; P.d = P.s = null; body(); }),
-      select("Journée", mine.map(function (d) { return [d.date + "|" + d.source, djm(d) + (SOURCES.length > 1 ? ", " + SRC[d.source] : "") + (status(d) === "v" ? "" : " (" + ST[status(d)][1].toLowerCase() + ")")]; }), x.date + "|" + x.source, function (q) { P.d = q.split("|")[0]; P.s = q.split("|")[1]; body(); }),
+      select("Journée", mine.map(function (d) { return [d.date + "|" + d.source, djm(d) + (both ? ", " + SRC[d.source].toLowerCase() : "") + (status(d) === "v" ? "" : " (" + ST[status(d)][1].toLowerCase() + ")")]; }), x.date + "|" + x.source, function (q) { P.d = q.split("|")[0]; P.s = q.split("|")[1]; body(); }),
       h("button", { class: "btn sec", type: "button", disabled: i <= 0, onclick: step(-1) }, "Précédente"), h("button", { class: "btn sec", type: "button", disabled: i >= mine.length - 1, onclick: step(1) }, "Suivante"), h("span", { class: "pousse" }), hooks.exclure && hooks.exclure(x)));
     var st = status(x);
     if (st === "x") add(v, msg("att", "Journée exclue des résultats. Motif : " + x.motif_exclusion + "."));
-    if (st === "k") add(v, msg("att", "Journée trop courte : " + hm(num(x.duree_port_min)) + " de port, il en faut " + fmt(D.reglages.port_min_h) + " h. Elle n'est pas comptée dans les résultats."));
-    if ((num(x.duree_sans_donnees_min) || 0) >= 30) add(v, msg("att", "Il manque " + hm(x.duree_sans_donnees_min) + " de mesures : le téléphone a cessé d'enregistrer (mise en veille ou économie de batterie). Les durées ci-dessous ne portent que sur les minutes reçues."));
+    if (x.source !== SOURCES[0]) add(v, msg("", "Mesure du capteur. Elle sert seulement à l'analyse comparative, pas aux autres résultats."));
+    else if (st === "k") add(v, msg("att", "Journée trop courte : " + hm(num(x.duree_port_min)) + " de port, il en faut " + fmt(D.reglages.port_min_h) + " h. Elle n'est pas comptée dans les résultats."));
+    if (x.source === "telephone" && (num(x.duree_sans_donnees_min) || 0) >= 30) add(v, msg("att", "Il manque " + hm(x.duree_sans_donnees_min) + " de mesures : le téléphone a cessé d'enregistrer (mise en veille ou économie de batterie). Les durées ci-dessous ne portent que sur les minutes reçues."));
     var m = minutes(x.participant, x.source, x.date), K = function (t, val, u) { return h("div", null, h("dt", null, t), h("dd", null, val, u && h("small", null, " " + u))); };
     add(v, h("div", { class: "bloc" }, h("dl", { class: "chiffres" }, K("Porté", hm(num(x.duree_port_min)), "de " + x.debut + " à " + x.fin), K("Sédentaire", hm(num(x.temps_sedentaire_min))), num(x.temps_sed_assis_min) !== null && K("Dont assis", hm(x.temps_sed_assis_min)), K("Léger", hm(num(x.temps_leger_min))), K("Modéré à vigoureux", hm(num(x.temps_mvpa_min))), K("Pas", fmt(num(x.pas_total), 0)), K("Plus longue période sédentaire", hm(num(x.plus_longue_periode_sed_min))))));
     if (!m) return add(v, h("div", { class: "bloc" }, empty("Pas de détail minute par minute pour cette journée", "Actualisez les données pour le recalculer.")));
@@ -396,31 +410,6 @@ var App = (function () {
     var na = A.x.length, nb = B.x.length, s = Math.sqrt(((na - 1) * Math.pow(Stats.sd(A.x), 2) + (nb - 1) * Math.pow(Stats.sd(B.x), 2)) / (na + nb - 2)); if (!(s > 0)) return null; r.g = r.diff / s; r.glo = r.lo / s; r.ghi = r.hi / s; return r;
   }
 
-  // ------------------------------------------------------------------ téléphone contre Axivity
-  var AV = [["temps_sedentaire_min", "Temps sédentaire", "min"], ["temps_leger_min", "Temps léger", "min"], ["temps_mvpa_min", "MVPA", "min"], ["pas_total", "Pas", "pas"], ["enmo_moyen_mg", "ENMO moyen", "mg"]];
-  function pageAccord(v) {
-    var ex = {}; D.jours.forEach(function (d) { if (d.exclu) ex[d.participant + d.date] = 1; }); var dj = {}; D.jours.forEach(function (d) { dj[d.participant + d.date] = d; });
-    var all = D.accord.filter(function (a) { return !ex[a.participant + a.date] && dj[a.participant + a.date] && inRange(dj[a.participant + a.date]); }), rows = all.filter(function (a) { return a.retenu; });
-    if (!D.accord.length) return add(v, h("div", { class: "bloc" }, h("h2", null, "Aucune journée mesurée par les deux appareils"), h("p", null, "Pour comparer le téléphone à un capteur Axivity porté le même jour :"), h("ol", null, h("li", null, "Renommez le fichier du capteur avec le code du participant, par exemple ABC123.cwa."), h("li", null, "Placez-le dans le dossier des archives, à côté de celles du téléphone."), h("li", null, "Actualisez les données. Les deux mesures restent séparées et sont comparées ici.")), h("p", { class: "sous" }, "Le protocole de validation détaille le déroulé conseillé.")));
-    if (!rows.length) return add(v, h("div", { class: "bloc" }, empty("Aucune journée comparable dans la sélection", "Il faut au moins 30 minutes portées sur les deux appareils à la fois.")));
-    var i = AV.map(function (x) { return x[0]; }).indexOf(P.ak); if (i < 0) i = 0; var k = AV[i][0], u = AV[i][2], sc = function (a) { return S.norm && k !== "enmo_moyen_mg" ? 480 / a.minutes_communes : 1; };
-    var pts = rows.map(function (a) { var y = a.tel[k] * sc(a), x = a.ref[k] * sc(a); return { p: a.participant, x: x, y: y, d: y - x, m: (x + y) / 2, tip: a.participant + ", " + dm(a.date) + "\nTéléphone " + fmt(y) + " " + u + "\nAxivity " + fmt(x) + " " + u + "\nÉcart " + sgn(y - x) + " " + u }; }), b = Stats.blandAltman(pts), ref = Stats.mean(pts.map(function (p) { return p.x; }));
-    var lab = AV[i][1] + (S.norm && k !== "enmo_moyen_mg" ? ", pour 8 h de port commun" : ""), txt = [];
-    if (b.upper !== undefined) {
-      txt.push(h("div", { class: "msg", style: "display:block" }, h("h3", null, "Biais"), h("p", null, "En moyenne, le téléphone mesure ", h("b", null, su(b.bias, u) + " " + u), " par rapport au capteur (IC 95 % " + fu(b.blo, u) + " à " + fu(b.bhi, u) + (ref ? " ; soit " + sgn(100 * b.bias / ref, 0) + " %" : "") + ").")));
-      txt.push(h("h3", null, "Limites d'agrément à 95 %"), h("p", null, "De ", h("b", null, fu(b.lower, u) + " à " + su(b.upper, u) + " " + u), " pour une journée d'un participant."), h("p", { class: "petit sous" }, "IC 95 % de la limite basse : " + fu(b.llo, u) + " à " + fu(b.lhi, u) + ". Limite haute : " + fu(b.ulo, u) + " à " + fu(b.uhi, u) + ". À vous de juger, avant l'étude, si cet écart est acceptable pour votre question."));
-      if (b.slope) txt.push(h("h3", null, "Biais proportionnel"), h("p", { class: "petit" }, "Pente de l'écart selon la valeur mesurée : " + fmt(b.slope.b, 2) + " (IC 95 % " + fmt(b.slope.lo, 2) + " à " + fmt(b.slope.hi, 2) + ", " + fP(b.slope.p) + ")."));
-      if (b.n < 10) txt.push(msg("att", pl(b.n, "participant") + " : les limites sont très imprécises. Une validation en demande plutôt plusieurs dizaines."));
-    } else txt.push(msg("att", "Il faut au moins 3 participants mesurés par les deux appareils pour estimer le biais et les limites d'agrément. Il y en a " + b.n + "."));
-    var tab = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; rows.forEach(function (a) { a.croise.forEach(function (r, x) { r.forEach(function (n, y) { tab[x][y] += n; }); }); }); var kp = Stats.kappa(tab), C = ["Sédentaire", "Léger", "MVPA"];
-    add(v, h("div", { class: "bloc" }, h("div", { class: "rang", style: "margin-bottom:16px" }, select("Variable", AV.map(function (x) { return [x[0], x[1] + " (" + x[2] + ")"]; }), k, function (x) { set("ak", x); }), h("p", { class: "sous petit", style: "margin:0" }, pl(b.n, "participant") + ", " + pl(rows.length, "journée") + ", " + hm(rows.reduce(function (a, r) { return a + r.minutes_communes; }, 0)) + " portées en commun. Seules les minutes portées sur les deux appareils sont comparées.")),
-      h("div", { class: "colonnes" }, fig({ t: "Écart entre les deux mesures", s: lab, nom: "bland_altman_" + k, c: "Bland-Altman : un point par journée. Bandes : IC 95 % du biais et des limites, qui tiennent compte des journées répétées d'un même participant." }, function (bx) { return G.bland(bx, pts, b, { label: "Téléphone − Axivity (" + u + ")", xlabel: "Moyenne des deux mesures (" + u + ")", unit: u }); }), h("div", null, txt))));
-    add(v, h("div", { class: "moities" }, h("div", { class: "bloc" }, fig({ t: "Une mesure en fonction de l'autre", s: lab, nom: "accord_" + k, c: "Pointillés : égalité parfaite." }, function (bx) { return G.identity(bx, pts, { label: "Accord", unit: u }); })),
-      h("div", { class: "bloc" }, h("h2", null, "Classement minute par minute"), h("p", null, h("b", null, fmt(100 * kp.po, 0) + " %"), " des minutes sont classées de la même façon (kappa de Cohen " + fmt(kp.k, 2) + ")."), table([{ t: "Axivity", g: 1 }].concat(C.map(function (c) { return { t: "Téléphone : " + (c === "MVPA" ? c : c.toLowerCase()), large: 1 }; }), [{ t: "Minutes" }]), tab.map(function (r, x) { var n = r.reduce(function (a, q) { return a + q; }, 0); return [C[x]].concat(r.map(function (q) { return n ? fmt(100 * q / n, 0) + " %" : "–"; }), [n]); }), { tri: false }), h("p", { class: "aide" }, "Lecture : parmi les minutes que l'Axivity classe dans une ligne, part classée par le téléphone dans chaque colonne. Toutes les minutes sont regroupées : valeur descriptive, sans IC."))));
-    var sd = all.map(function (a) { return a.participant + "|" + a.date; }), day = sd.indexOf(P.ad) >= 0 ? P.ad : sd[0], pd = day.split("|"), mA = minutes(pd[0], "telephone", pd[1]), mB = minutes(pd[0], "axivity", pd[1]), inf = all[sd.indexOf(day)];
-    add(v, h("div", { class: "bloc" }, h("div", { class: "rang", style: "margin-bottom:12px" }, select("Journée superposée", all.map(function (a, j) { return [sd[j], a.participant + ", " + dm(a.date)]; }), day, function (x) { set("ad", x); })), mA && mB && fig({ t: "Les deux signaux, minute par minute", nom: "signaux_" + pd[0] + "_" + pd[1], leg: [["Téléphone", "var(--s1)"], ["Axivity", "var(--s2)"]], c: inf.decalage_min === null ? "Décalage des horloges impossible à estimer." : inf.decalage_min === 0 ? "Horloges d'accord à la minute près (corrélation " + fmt(inf.correlation, 2) + ")." : "Horloges décalées de " + pl(Math.abs(inf.decalage_min), "minute") + " : la comparaison minute par minute est faussée." }, function (bx) { return G.overlay(bx, mA, mB, { label: "ENMO des deux appareils" }); })));
-  }
-
   // ------------------------------------------------------------------ bilan individuel
   function bilan(p, comment) {
     var src = D.jours.some(function (d) { return d.participant === p && d.source === "telephone"; }) ? "telephone" : "axivity", all = D.jours.filter(function (d) { return d.participant === p && d.source === src && !d.exclu; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; }), ds = all.filter(function (d) { return d.jour_valide !== false; });
@@ -456,9 +445,8 @@ var App = (function () {
     if (lv === "day") { id.push({ t: "Date", g: 1, x: "date" }, { t: "Jour", g: 1, x: "jour" }, { t: "État", g: 1, x: "etat" }); rows = ds.map(function (d) { var r = [d.participant].concat(inf(d.participant), [{ v: d.date, t: dm(d.date) }, d.jour_semaine, { v: ST[status(d)][1], t: etat(ST[status(d)][0], ST[status(d)][1]) }], ks.map(function (k) { return val(d, k); })); r.go = function () { go("jour", { p: d.participant, d: d.date, s: d.source }); }; return r; }); }
     else { if (lv === "pw") id.push({ t: "Semaine", x: "semaine" }); id.push({ t: "Journées", x: "nb_jours" }); rows = Array.from(groupBy(ds, function (d) { return d.participant + (lv === "pw" ? "|" + d.semaine_etude : ""); }).values()).map(function (x) { return [x[0].participant].concat(inf(x[0].participant), lv === "pw" ? [x[0].semaine_etude] : [], [x.length], ks.map(function (k) { var m = mean(x, k); return isFinite(m) ? m : null; })); }); }
     rows.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; });
-    var csv = function () { var q = function (x) { x = x && typeof x === "object" ? x.v : x; if (x === null || x === undefined) return ""; if (typeof x === "number") return String(Math.round(x * 1e4) / 1e4).replace(".", ","); x = String(x); if (/^[=+\-@]/.test(x)) x = "'" + x; return /[;"\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }; var sfx = function (k) { return k + (S.norm && VAR[k].norm ? "_pour_8h" : ""); };
-      G.save(new Blob(["\ufeff" + [id.map(function (c) { return c.x; }).concat(ks.map(sfx)).join(";")].concat(rows.map(function (r) { return r.map(q).join(";"); })).join("\r\n")], { type: "text/csv;charset=utf-8" }), "acceleroap_" + S.src + "_" + { day: "jours", part: "participants", pw: "participants_semaines" }[lv] + ".csv"); };
-    add(v, h("div", { class: "bloc" }, h("div", { class: "rang", style: "margin-bottom:14px" }, select("Une ligne par", [["day", "journée"], ["part", "participant"]].concat(WEEKS.length > 1 ? [["pw", "participant et semaine"]] : []), lv, function (x) { set("tl", x); }), choix([["", "Variables principales"], ["1", "Toutes"]], P.ta ? "1" : "", function (x) { set("ta", x); }, "Colonnes"), h("span", { class: "pousse" }), btn("Enregistrer en CSV", csv, "sec", "bas")),
+    var sfx = function (k) { return k + (S.norm && VAR[k].norm ? "_pour_8h" : ""); }, out = function () { csv(id.map(function (c) { return c.x; }).concat(ks.map(sfx)), rows, S.src + "_" + { day: "jours", part: "participants", pw: "participants_semaines" }[lv]); };
+    add(v, h("div", { class: "bloc" }, h("div", { class: "rang", style: "margin-bottom:14px" }, select("Une ligne par", [["day", "journée"], ["part", "participant"]].concat(WEEKS.length > 1 ? [["pw", "participant et semaine"]] : []), lv, function (x) { set("tl", x); }), choix([["", "Variables principales"], ["1", "Toutes"]], P.ta ? "1" : "", function (x) { set("ta", x); }, "Colonnes"), h("span", { class: "pousse" }), btn("Enregistrer en CSV", out, "sec", "bas")),
       rows.length ? table(id.concat(ks.map(function (k) { return { t: vlab(k), large: 1, def: VAR[k].def }; })), rows) : empty("Aucune journée dans la sélection"), h("p", { class: "aide" }, "Cliquez sur un en-tête pour trier" + (lv === "day" ? ", sur une ligne pour ouvrir la journée" : "") + ". Le format « participant et semaine » convient à un modèle mixte dans R ou Jamovi.")));
   }
 
@@ -466,7 +454,7 @@ var App = (function () {
   function register(p) { var i = pages.findIndex(function (x) { return x.id === p.id; }); if (i >= 0) pages[i] = Object.assign(pages[i], p); else if (p.avant) pages.splice(pages.findIndex(function (x) { return x.id === p.avant; }), 0, p); else pages.push(p); }
   [{ id: "accueil", t: "Vue d'ensemble", ico: "accueil", grp: "Étude", f: pageHome, sous: headline }, { id: "suivi", t: "Suivi du recueil", ico: "suivi", grp: "Étude", f: pageSuivi, sous: "Ce qui a été reçu, et ce qui demande votre attention.", src: true },
     { id: "jour", t: "Journée", ico: "jour", grp: "Résultats", f: pageJour, sous: "Le détail d'une journée, minute par minute." }, { id: "desc", t: "Description", ico: "desc", grp: "Résultats", f: pageDesc, filtres: true, norm: true, sous: "Répartition du temps, variables et profil horaire." },
-    { id: "comp", t: "Groupes et évolution", ico: "comp", grp: "Résultats", f: pageComp, filtres: true, norm: true, sous: "Différences entre groupes et changements au fil des semaines." }, { id: "accord", t: "Téléphone et Axivity", ico: "accord", grp: "Résultats", f: pageAccord, filtres: true, norm: true, source: false, sous: "Les deux appareils mesurent-ils la même chose ?" },
+    { id: "comp", t: "Groupes et évolution", ico: "comp", grp: "Résultats", f: pageComp, filtres: true, norm: true, sous: "Différences entre groupes et changements au fil des semaines." }, 
     { id: "bilan", t: "Bilan individuel", ico: "bilan", grp: "Résultats", f: pageBilan, sous: "Une page claire, à remettre au participant." }, { id: "table", t: "Tableau", ico: "table", grp: "Résultats", f: pageTable, filtres: true, norm: true, sous: "Toutes les valeurs, à trier ou à exporter." }].forEach(register);
   function cur() { return pages.filter(function (p) { return p.id === page; })[0]; }
   function canGo(id) { return pages.some(function (p) { return p.id === id; }); }
@@ -491,10 +479,10 @@ var App = (function () {
     setData(DATA);
     if (VUE === "bilan") { document.body.className = "seul"; pages = pages.filter(function (p) { return p.id === "bilan"; }); page = "bilan"; $("tete").hidden = true; body(); document.title = "Bilan " + PARTS[0]; return; }
     if (!D.jours.length) { $("vue").appendChild(empty("Aucune donnée analysée")); return; }
-    if (!D.accord.length) pages = pages.filter(function (p) { return p.id !== "accord"; });
+    if (!D.validation.jours.length) pages = pages.filter(function (p) { return p.id !== "accord"; });
     var id = location.hash.slice(2); page = canGo(id) ? id : "accueil"; render(true);
   }
-  return { $: $, h: h, add: add, btn: btn, msg: msg, ico: ico, etat: etat, choix: choix, select: select, table: table, empty: empty, fmt: fmt, pl: pl, dm: dm, djm: djm, say: say, register: register, hooks: hooks, go: go, render: render, body: body, rail: rail, head: head, setData: setData, start: start,
+  return { $: $, h: h, add: add, btn: btn, msg: msg, ico: ico, etat: etat, choix: choix, select: select, table: table, empty: empty, fmt: fmt, pl: pl, dm: dm, djm: djm, say: say, inRange: inRange, sel: sel, val: val, vlab: vlab, unit: unit, mean: mean, byPart: byPart, groupsOf: groupsOf, groupBy: groupBy, uniq: uniq, num: num, cap: cap, fig: fig, varSelect: varSelect, fP: fP, su: su, sgn: sgn, status: status, wk: wk, result: result, csv: csv, state: function () { return S; }, vars: function () { return VAR; }, weeks: function () { return WEEKS; },
+    register: register, hooks: hooks, go: go, render: render, body: body, rail: rail, head: head, setData: setData, start: start,
     data: function () { return D; }, page: function () { return page; }, setPage: function (p) { page = p; }, parts: function () { return PARTS; }, params: P };
 })();
-if (DATA) App.start();

@@ -32,6 +32,7 @@ class ProcessingTest {
             if (w[3].isNotEmpty()) assertEquals("MAD ${w[0]}", w[3].toDouble(), g.madMg, 0.01)
             assertEquals("pas ${w[0]}", w[4].toInt(), g.steps)
             assertEquals("inclinaison ${w[0]}", w[5].toDouble(), g.inclDeg, 0.05)
+            assertEquals("écart-type ${w[0]}", w[6].toDouble(), g.sdMaxMg, 0.01)
         }
     }
 

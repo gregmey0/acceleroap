@@ -1,6 +1,5 @@
 """Lecture des fichiers Axivity .cwa et analyse avec la chaîne AccéléroAP."""
 import datetime as dt
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -13,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from acceleroap.analyse import run_analysis
 from acceleroap.axivity import peek_cwa, read_cwa
-from acceleroap.base import update_database
 from acceleroap.config import load_config
 from acceleroap.lecture import concat_raw, find_exports
 from acceleroap.simulation import simulate
@@ -127,18 +125,3 @@ def test_emplacement_poignet_change_les_seuils(tmp_path):
     enmo = out["hanche"]["enmo_moyen_mg"]
     assert 69.1 < enmo < 100.6, enmo
     assert out["hanche"]["temps_mvpa_min"] > 50 and out["poignet"]["temps_mvpa_min"] < 5
-
-
-def test_base_etude_avec_cwa(tmp_path):
-    data = tmp_path / "depot"
-    data.mkdir()
-    write_cwa(data / "AXB001.cwa", dt.datetime(2024, 9, 3, 9, 0, 0), _day(1800, 4 * 3600))
-    db = tmp_path / "etude" / "etude.sqlite"
-    cfg = load_config(None)
-    update_database(data, db, cfg, log=lambda *_: None)
-    update_database(data, db, cfg, log=lambda *_: None)    # rien de nouveau : pas de doublon
-    with sqlite3.connect(db) as con:
-        rows = con.execute("SELECT participant, date, appareil FROM jours").fetchall()
-        q = con.execute("SELECT telephone, emplacement FROM qualite").fetchall()
-    assert rows == [("AXB001", "2024-09-03", "Axivity AX3 n°89917")]
-    assert q == [("Axivity AX3 n°89917", "capteur (hanche)")]

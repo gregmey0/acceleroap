@@ -9,8 +9,9 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from acceleroap.accord import agreement_days
-from acceleroap.base import Cancelled, read_tables, set_exclusion, study_payload, update_database
+from acceleroap import capteurs
+from acceleroap.accord import compare_day, paired_days, rules
+from acceleroap.base import Cancelled, read_tables, set_exclusion, study_payload, update_database, upgrade
 from acceleroap.config import load_config
 from acceleroap.simulation import simulate
 from cwa_synthetique import walking_signal, write_cwa
@@ -68,40 +69,40 @@ def test_dossier_deplace_sans_recalcul(depot, tmp_path):
     assert r["participants_mis_a_jour"] == [] and r["archives_absentes"] == 0
 
 
-def test_telephone_et_axivity_meme_code(tmp_path):
-    """Même code sur le téléphone et sur le capteur : deux mesures distinctes, puis comparées."""
+def test_capteur_apparie_ne_change_pas_le_telephone(tmp_path):
+    """Un capteur ajouté à un participant : deux mesures distinctes, puis comparées."""
     d = tmp_path / "d"
     simulate(d, n_participants=1, n_days=1, seed=3, par_jour=True)
-    alone = tmp_path / "seul" / "etude.sqlite"
-    update_database(d, alone, cfg_fast(), log=QUIET)
-    ref = rows(alone, "SELECT pas_total, enmo_moyen_mg, duree_port_min FROM jours")
-    write_cwa(d / "P01.cwa", dt.datetime(2026, 12, 7, 9, 0, 0), walking_signal(4 * 3600, 100.0, still_from=1800, seed=1))
     db = tmp_path / "e" / "etude.sqlite"
     update_database(d, db, cfg_fast(), log=QUIET)
+    ref = rows(db, "SELECT pas_total, enmo_moyen_mg, duree_port_min FROM jours")
+    f = write_cwa(tmp_path / "capteur.cwa", dt.datetime(2026, 12, 7, 9, 0, 0), walking_signal(4 * 3600, 100.0, still_from=1800, seed=1))
+    capteurs.add(db, cfg_fast(), "P01", [str(f)], log=QUIET)
     got = rows(db, "SELECT source, pas_total, enmo_moyen_mg, duree_port_min FROM jours ORDER BY source DESC")
-    assert [g[0] for g in got] == ["telephone", "axivity"]
-    assert got[0][1:] == ref[0]                    # le capteur ne change rien à la mesure du téléphone
-    with sqlite3.connect(db) as con:
-        p = study_payload(read_tables(con), load_config())
+    assert [g[0] for g in got] == ["telephone", "axivity"] and got[0][1:] == ref[0]
+    con = sqlite3.connect(db)
+    p = study_payload(read_tables(con), load_config())
+    con.close()
     assert {x["source"] for x in p["qualite"]} == {"telephone", "axivity"}
-    assert p["seuils"]["telephone"]["leger"] == 47.4 and len(p["accord"]) == 1
+    assert p["seuils"]["telephone"]["leger"] == 47.4 and len(p["validation"]["jours"]) == 1
 
 
-def test_accord_minutes_communes_et_decalage():
+def test_minutes_communes_et_decalage():
     import numpy as np
     rng = np.random.default_rng(0)
     n, t0 = 200, 1_800_000_000_000
     e = np.where((np.arange(n) // 13) % 2, 90.0, 10.0) + rng.normal(0, 2, n)
-    base = {"participant": "ABC123", "date": "2027-01-04", "pas": 0}
+    base = {"participant": "ABC123", "date": "2027-01-04", "pas": 0, "mad_mg": 0.0}
     cls = (e > 69).astype(int) * 2
     tel = pd.DataFrame({**base, "source": "telephone", "t_ms": t0 + np.arange(n) * 60000, "valide": np.arange(n) >= 20, "enmo_mg": e, "classe_enmo": cls})
     ref = tel.assign(source="axivity", valide=np.arange(n) < 180, enmo_mg=e * 1.1)
-    r = agreement_days(pd.concat([tel, ref]))[0]
-    assert r["minutes_communes"] == 160 and r["decalage_min"] == 0
+    cfg = load_config()
+    d = paired_days(pd.concat([tel, ref]), cfg)[0]
+    r = compare_day(d, rules(cfg))
+    assert r["minutes"] == 160 and d["decalage_min"] == 0
     assert r["tel"]["temps_mvpa_min"] == int((cls[20:180] == 2).sum()) == r["ref"]["temps_mvpa_min"]
-    assert sum(map(sum, r["croise"])) == 160 and r["croise"][0][2] == 0
     late = ref.assign(t_ms=ref["t_ms"] + 3 * 60000)                       # capteur en avance de 3 min
-    assert agreement_days(pd.concat([tel, late]))[0]["decalage_min"] == 3
+    assert paired_days(pd.concat([tel, late]), cfg)[0]["decalage_min"] == 3
 
 
 def test_exclusion_tracee_et_reversible(depot, tmp_path):
@@ -145,10 +146,109 @@ def test_base_version_1_mise_a_niveau(depot, tmp_path):
             df.to_sql(t, con, if_exists="append", index=False)
         con.execute("DROP TABLE fichiers")
         con.execute("CREATE TABLE fichiers (chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)")
-        con.execute("DROP TABLE exclusions")
+        for t in ("exclusions", "capteurs", "retraits"):
+            con.execute(f"DROP TABLE {t}")
         con.execute("UPDATE infos SET valeur='1.5.0' WHERE cle='version_outil'")
+    # `con` reste ouverte exprès : un autre programme lit la base (Windows interdit alors de la remplacer)
     vide = tmp_path / "vide"
     vide.mkdir()
     update_database(vide, db, cfg_fast(), log=QUIET)
     assert rows(db, "SELECT source, COUNT(*) FROM jours GROUP BY source") == [("telephone", 4)]
     assert rows(db, "SELECT COUNT(*) FROM minutes")[0][0] > 1000
+    con.close()
+
+
+def en_version_1(db):
+    """Remet une base au format de la version 1.5 : ni source, ni suivi des archives absentes."""
+    con = sqlite3.connect(db)
+    keys = {"jours": "participant, date", "profil_horaire": "participant, date, heure",
+            "minutes": "participant, t_ms", "qualite": "participant"}
+    for t, k in keys.items():
+        df = pd.read_sql(f"SELECT * FROM {t}", con).drop(columns=["source"])
+        if t == "qualite":
+            df = df.drop(columns=[c for c in df if c not in (
+                "participant", "telephone", "emplacement", "calibration_appliquee", "erreur_calibration_mg",
+                "bruit_capteur_mg", "nb_archives", "messages", "analyse_le")])
+        con.execute(f"DROP TABLE {t}")
+        con.execute(pd.io.sql.get_schema(df, t, keys=k.split(", "), con=con))
+        df.to_sql(t, con, if_exists="append", index=False)
+    f = pd.read_sql("SELECT chemin, empreinte, participants, dates, vu_le FROM fichiers", con)
+    con.execute("DROP TABLE fichiers")
+    con.execute("CREATE TABLE fichiers (chemin TEXT PRIMARY KEY, empreinte TEXT, participants TEXT, dates TEXT, vu_le TEXT)")
+    f.to_sql("fichiers", con, if_exists="append", index=False)
+    for t in ("exclusions", "capteurs", "retraits"):
+        con.execute(f"DROP TABLE {t}")
+    con.execute("DELETE FROM infos WHERE cle='schema'")
+    con.execute("INSERT OR REPLACE INTO infos VALUES ('version_outil', '1.5.0')")
+    con.commit()
+    con.close()
+
+
+def test_etude_version_1_ouverte_dans_le_logiciel(depot, tmp_path, monkeypatch):
+    """Ouvrir une étude de la version 1 : lisible aussitôt, sauvegardée, puis recalculée sans perte."""
+    from acceleroap.serveur import Study
+    monkeypatch.setenv("APPDATA", str(tmp_path / "prefs"))
+    d = tmp_path / "depot"
+    shutil.copytree(depot, d)
+    db = tmp_path / "e" / "etude.sqlite"
+    update_database(d, db, cfg_fast(), log=QUIET)
+    ref = rows(db, "SELECT participant, source, date, pas_total FROM jours ORDER BY 1, 2, 3")
+    en_version_1(db)
+    old = db.read_bytes()
+
+    s = Study()
+    s.open_study(str(db))
+    st = s.state()["etude"]
+    assert st["a_recalculer"] is True
+    assert {(j["participant"], j["source"]) for j in s.data()["jours"]} == {(r[0], r[1]) for r in ref}
+    assert (db.parent / "etude.sqlite.sauvegarde-v1").read_bytes() == old
+    assert not list(db.parent.glob("*.mise-a-niveau"))
+
+    for f in d.glob("*P02*2026-12-08*"):          # une archive a disparu depuis
+        f.unlink()
+    update_database(d, db, cfg_fast(), log=QUIET)
+    assert rows(db, "SELECT participant, source, date, pas_total FROM jours ORDER BY 1, 2, 3") == ref
+    assert s.state()["etude"]["a_recalculer"] is False
+    assert upgrade(db) is None                     # déjà à niveau : rien à faire
+
+
+def test_capteurs_du_dossier_d_une_version_2_0(depot, tmp_path):
+    """Les .cwa que la version 2.0 lisait dans le dossier : appariés si le participant a un téléphone,
+    sinon mis de côté sans être effacés."""
+    d = tmp_path / "depot"
+    shutil.copytree(depot, d)
+    db = tmp_path / "e" / "etude.sqlite"
+    update_database(d, db, cfg_fast(), log=QUIET)
+    f = write_cwa(d / "P01.cwa", dt.datetime(2026, 12, 7, 9, 0, 0), walking_signal(2 * 3600, 50.0, seed=1), rate_code=0x49)
+    capteurs.add(db, cfg_fast(), "P01", [str(f)], log=QUIET)
+    con = sqlite3.connect(db)
+    con.execute("DROP TABLE capteurs")
+    con.execute("DROP TABLE retraits")
+    for name, pid in (("P01.cwa", "P01"), ("P09.cwa", "P09")):
+        con.execute("INSERT INTO fichiers (chemin, empreinte, participants, sources, dates, absente) VALUES (?, 'x', ?, 'axivity', '2026-12-07', 0)",
+                    (str(d / name), pid))
+    con.execute("INSERT INTO jours (participant, source, date, pas_total) VALUES ('P09', 'axivity', '2026-12-07', 10)")
+    con.commit()
+    con.close()
+    upgrade(db)
+    assert rows(db, "SELECT participant, nom FROM capteurs") == [("P01", "P01.cwa")]
+    update_database(d, db, cfg_fast(), log=QUIET)
+    con = sqlite3.connect(db)
+    p = study_payload(read_tables(con), load_config())
+    con.close()
+    assert [v["participant"] for v in p["validation"]["jours"]] == ["P01"]
+    assert "P09" not in {j["participant"] for j in p["jours"]}
+    assert rows(db, "SELECT COUNT(*) FROM jours WHERE participant='P09'") == [(1,)]
+
+
+def test_mise_a_niveau_interrompue_laisse_la_base_intacte(depot, tmp_path, monkeypatch):
+    db = tmp_path / "etude.sqlite"
+    update_database(depot, db, cfg_fast(), log=QUIET)
+    en_version_1(db)
+    old = db.read_bytes()
+    import acceleroap.base as base
+    monkeypatch.setattr(base, "_prepare", lambda *_: (_ for _ in ()).throw(sqlite3.OperationalError("coupure")))
+    with pytest.raises(sqlite3.OperationalError):
+        upgrade(db)
+    assert db.read_bytes() == old
+    assert not list(tmp_path.glob("*.mise-a-niveau"))

@@ -37,6 +37,11 @@ object Params {
     const val ENMO_VIGOROUS_MG = 258.7
     const val CADENCE_MODERATE = 100
     const val CADENCE_ACTIVE = 20
+    // Téléphone posé et posture, pour l'onglet Explorer ([non_port] et [posture] de l'outil)
+    const val DOWN_FACTOR = 2.5
+    const val DOWN_MAX_MG = 5.0
+    const val DOWN_MIN_MINUTES = 10
+    const val SITTING_DEG = 45.0
 }
 
 /** Filtre biquad (formules RBJ), forme directe I, état initial nul. */
@@ -204,15 +209,19 @@ data class MinuteRecord(
     val steps: Int,
     val hwSteps: Int,
     val inclDeg: Double,
+    /** Plus grand écart-type des trois axes (mg) ; absent des journées d'avant la version 2.1. */
+    val sdMaxMg: Double = Double.NaN,
 ) {
-    fun toCsv(): String = buildString {
+    /** @param sd faux pour compléter un fichier commencé par une version sans l'écart-type */
+    fun toCsv(sd: Boolean = true): String = buildString {
         append(startMs).append(',').append(n).append(',')
         append(fmt(enmoMg)).append(',').append(fmt(madMg)).append(',')
         append(steps).append(',').append(hwSteps).append(',').append(fmt(inclDeg))
+        if (sd) append(',').append(fmt(sdMaxMg))
     }
 
     companion object {
-        const val HEADER = "debut_ms,n,enmo_mg,mad_mg,pas,pas_compteur,inclinaison_deg"
+        const val HEADER = "debut_ms,n,enmo_mg,mad_mg,pas,pas_compteur,inclinaison_deg,ecart_type_max_mg"
         private fun fmt(v: Double): String =
             if (v.isNaN()) "" else String.format(java.util.Locale.ROOT, "%.2f", v)
 
@@ -224,6 +233,7 @@ data class MinuteRecord(
                     p[0].toLong(), p[1].toInt(),
                     p[2].toDoubleOrNull() ?: Double.NaN, p[3].toDoubleOrNull() ?: Double.NaN,
                     p[4].toInt(), p[5].toInt(), p[6].toDoubleOrNull() ?: Double.NaN,
+                    p.getOrNull(7)?.toDoubleOrNull() ?: Double.NaN,
                 )
             } catch (e: NumberFormatException) {
                 null
@@ -233,7 +243,7 @@ data class MinuteRecord(
 }
 
 /**
- * Cumuls par minute (ENMO, MAD sur 6 s, inclinaison du grand axe, pas).
+ * Cumuls par minute (ENMO, MAD sur 6 s, inclinaison du grand axe, écart-type, pas).
  * Une minute est clôturée 10 s après sa fin, le temps que les pas d'une
  * séquence en cours soient confirmés.
  */
@@ -249,6 +259,9 @@ class MinuteAggregator(
         var sx = 0.0
         var sy = 0.0
         var sz = 0.0
+        var qx = 0.0
+        var qy = 0.0
+        var qz = 0.0
         var madSum = 0.0
         var madN = 0
         var steps = 0
@@ -291,6 +304,7 @@ class MinuteAggregator(
         a.n++
         a.enmo += max(vm - 1.0, 0.0)
         a.sx += x; a.sy += y; a.sz += z
+        a.qx += x * x; a.qy += y * y; a.qz += z * z
         closeReady(t, false)
     }
 
@@ -331,6 +345,7 @@ class MinuteAggregator(
                 steps = a.steps,
                 hwSteps = a.hw,
                 inclDeg = incl,
+                sdMaxMg = if (n > 1) 1000.0 * max(sd(a.sx, a.qx, n), max(sd(a.sy, a.qy, n), sd(a.sz, a.qz, n))) else Double.NaN,
             )
         )
     }
@@ -343,5 +358,6 @@ class MinuteAggregator(
 
     private companion object {
         const val NONE = Long.MIN_VALUE
+        fun sd(sum: Double, squares: Double, n: Int): Double = sqrt(max(squares / n - (sum / n) * (sum / n), 0.0) * n / (n - 1))
     }
 }
