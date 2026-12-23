@@ -461,7 +461,7 @@ var App = (function () {
   function rail() {
     var r = $("rail"), last = ""; r.textContent = "";
     add(r, h("div", { class: "marque", html: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#fff" fill-opacity=".1"/><rect x="5" y="13" width="7" height="6" fill="#8fb7e0"/><rect x="13" y="10" width="4" height="12" fill="#f2bd45"/><rect x="18" y="6" width="3" height="20" fill="#f0743a"/><rect x="22" y="13" width="5" height="6" fill="#8fb7e0"/></svg>AccéléroAP' }));
-    add(r, h("div", { class: "etude" }, D && D.titre || hooks.titre && hooks.titre() || ""));
+    add(r, h("div", { class: "etude" }, D && D.titre || hooks.titre && hooks.titre() || "", hooks.changer && h("button", { type: "button", onclick: hooks.changer }, "Changer d'étude"), hooks.etat && hooks.etat()));
     var n = D ? alerts().filter(function (a) { return a.k !== "neu"; }).length : 0;
     pages.forEach(function (p) { var full = !!(D && D.jours.length); if (p.data !== false && !full || p.vide && full) return; if (p.grp !== last) { last = p.grp; add(r, h("div", { class: "groupe" }, p.grp)); } add(r, h("button", { type: "button", "aria-current": p.id === page ? "page" : null, onclick: function () { go(p.id); } }, ico(p.ico), p.t, p.id === "suivi" && n > 0 && h("span", { class: "n", title: "points à vérifier" }, n))); });
     add(r, h("div", { class: "pied" }, D ? "Données du " + D.genere_le : "", h("br"), "Version " + (D ? D.version : hooks.version ? hooks.version() : "")));

@@ -75,10 +75,11 @@ def main(argv=None) -> int:
         depot = args.depot or nc.get("copie_locale", "")
         if url:
             from .nextcloud import NextcloudError, get_password, sync_folder
+            from .recueil import window
             user = args.utilisateur or nc.get("utilisateur", "") or input("Identifiant Nextcloud : ").strip()
             depot = depot or str(Path(args.base).resolve().parent / "archives_recues")
             try:
-                sync_folder(url, user, get_password(user), depot)
+                sync_folder(url, user, get_password(user), depot, keep=window(cfg).archive)
             except NextcloudError as e:
                 print(f"Récupération impossible : {e}")
                 return 1

@@ -19,10 +19,14 @@
   function champ(label, input, aide) { return h("label", { class: "ch" }, h("span", null, label), input, aide && h("small", null, aide)); }
   function pick(input, kind) { return h("div", { class: "avec" }, input, ST.dialogues && btn("Parcourir", function () { api("parcourir", { type: kind, depart: input.value }).then(function (r) { if (r.chemin) { input.value = r.chemin; input.dispatchEvent(new Event("input")); } }, fail); }, "sec")); }
 
+  // outils communs avec etudes.js, qui y ajoute l'écran des études, la remise à zéro et l'équipe
+  var L = A.local = { api: api, fail: fail, dialogue: dialogue, champ: champ, pick: pick, state: function () { return ST; }, dirty: function () { return dirty; },
+    load: function () { return load(); }, update: function (f, m) { update(f, m); }, openStudy: function (p) { return openStudy(p); }, chooseStudy: function () { chooseStudy(); }, demo: function () { demo(); }, jobBox: function () { jobBox(); } };
+
   // ------------------------------------------------------------------ étude ouverte
   function load() {
     return api("etat", null, true).then(function (s) {
-      ST = s; if (!ST.etude) { A.setData(null); return welcome(); }
+      ST = s; if (!ST.etude) { A.setData(null); Q = null; return L.welcome(); }
       return api("donnees", null, true).catch(function (e) { fail(e); return null; }).then(function (d) { document.body.classList.remove("seul"); A.setData(d); var id = location.hash.slice(2), known = A.page() || id; if (!d || !d.jours.length) { if (["gens", "qr", "reglages"].indexOf(known) < 0) known = "demarrer"; } else if (!known || known === "demarrer" || home) known = "accueil"; home = false; A.setPage(known); A.render(); if (d && d.jours.length && ST.etude.a_recalculer && ST.etude.chemin !== toldOld) oldBase(); });
     }).catch(fail);
   }
@@ -34,32 +38,17 @@
       h("p", null, "Les valeurs affichées viennent encore de l'ancien calcul. Recalculez-les à partir des archives, surtout si un téléphone et un capteur portaient le même code : ils étaient mélangés.")),
       [["Plus tard", null, "sec"], ["Recalculer maintenant", function () { update(true); }]]);
   }
-  function openStudy(p) { return api("etude/ouvrir", { chemin: p }).then(function () { A.setPage(""); history.replaceState(null, "", "#/"); return load(); }, fail); }
+  function openStudy(p) { return api("etude/ouvrir", { chemin: p }).then(function () { A.setPage(""); history.replaceState(null, "", "#/"); Q = null; return load().then(L.opened); }, fail); }
   function chooseStudy() {
     if (ST.dialogues) return api("parcourir", { type: "etude" }).then(function (r) { if (r.chemin) openStudy(r.chemin); }, fail);
     var i = h("input", { type: "text", placeholder: "Dossier de l'étude" }); dialogue("Ouvrir une étude", champ("Chemin du dossier ou du fichier .sqlite", i), [["Annuler", null, "sec"], ["Ouvrir", function () { openStudy(i.value); }]]);
   }
-  function newStudy() {
-    var t = h("input", { type: "text", placeholder: "Sédentarité au travail 2027" }), f = h("input", { type: "text", value: ST.dossier_conseille }), auto = true, sep = ST.dossier_conseille.indexOf("\\") >= 0 ? "\\" : "/";
-    t.addEventListener("input", function () { if (auto) f.value = ST.dossier_conseille + sep + (t.value.trim().replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim() || ""); }); f.addEventListener("input", function (e) { if (e.isTrusted || f.value) auto = false; });
-    dialogue("Nouvelle étude", h("div", { class: "form" }, champ("Nom de l'étude", t), champ("Dossier où ranger l'étude", pick(f, "dossier"), "Il contiendra la base, la fiche des participants et les résultats : choisissez un dossier auquel vous seul avez accès.")),
-      [["Annuler", null, "sec"], ["Créer l'étude", function () { api("etude/nouvelle", { titre: t.value, dossier: f.value }).then(function () { A.setPage("demarrer"); load(); }, fail); }]]);
-    t.focus();
-  }
   function demo() { dismissed = false; home = true; api("demonstration").then(function (j) { JOB = j; wasRunning = true; jobBox(); }, fail); }
-  function welcome() {
-    document.body.classList.add("seul"); A.$("tete").textContent = ""; A.$("filtres").hidden = true; var v = A.$("vue"); v.textContent = "";
-    add(v, h("div", { class: "accueil" }, h("h1", null, "AccéléroAP"), h("p", { style: "font-size:17px" }, "Réunit les journées envoyées par les téléphones, vérifie leur qualité et analyse l'activité et la sédentarité. Tout reste sur cet ordinateur."),
-      h("div", { class: "entree" }, [["Créer une étude", "Pour commencer un nouveau recueil", newStudy], ["Ouvrir une étude", "Une base déjà créée, version 1 comprise", chooseStudy], ["Voir la démonstration", "10 participants simulés, environ 1 minute", demo]].map(function (x) { return h("button", { type: "button", onclick: x[2] }, h("b", null, x[0]), x[1]); })),
-      ST.recentes.length > 0 && h("div", { class: "bloc" }, h("h2", null, "Études récentes"), h("ul", { class: "liste" }, ST.recentes.map(function (r) { return h("li", null, h("div", null, h("b", null, r.titre), h("div", { class: "sous petit" }, r.chemin)), btn("Ouvrir", function () { openStudy(r.chemin); }, "sec mini")); })))));
-    jobBox();
-  }
-
   // ------------------------------------------------------------------ mise à jour des données
-  function update(full) {
+  function update(full, mdp) {
     var run = function (mdp) { dismissed = false; api("actualiser", { mdp: mdp, complet: !!full }).then(function (j) { JOB = j; wasRunning = true; jobBox(); }, function (e) { if (e.message === "MOT_DE_PASSE") ask(); else fail(e); }); };
     var ask = function () { var i = h("input", { type: "password", autocomplete: "off" }); dialogue("Mot de passe Nextcloud", h("div", { class: "form" }, h("p", { style: "margin:0" }, "Mot de passe d'application de " + ST.etude.utilisateur + ". Il est gardé en mémoire jusqu'à la fermeture du logiciel, jamais enregistré."), champ("Mot de passe d'application", i, "À créer dans Nextcloud : Paramètres personnels, Sécurité.")), [["Annuler", null, "sec"], ["Récupérer les archives", function () { run(i.value); }]]); i.focus(); };
-    run();
+    run(mdp);
   }
   function jobBox() {
     var old = document.querySelector(".travail"); if (!JOB || dismissed) { if (old) old.remove(); return; }
@@ -75,12 +64,14 @@
   function listen() {
     var es = new EventSource("/presence?jeton=" + encodeURIComponent(jeton));
     es.onmessage = function (e) { var j = JSON.parse(e.data); if (!j) return; if (!JOB && !j.en_cours) { JOB = j; dismissed = true; return; } JOB = j; if (j.en_cours) { wasRunning = true; dismissed = false; } jobBox(); if (!j.en_cours && wasRunning) { wasRunning = false; A.say(j.erreur ? j.nom + " : interrompu" : (j.resultat || {}).apparie ? "Capteur analysé" : "Mise à jour terminée"); if (!dirty) load(); } };
+    es.addEventListener("equipe", function (e) { L.teamEvent(JSON.parse(e.data)); });
     es.onerror = function () { es.close(); setTimeout(function () { fetch("/api/etat", { headers: { "X-Jeton": jeton } }).then(function () { listen(); }, function () { add(document.body, h("div", { class: "travail" }, h("h2", null, "Logiciel arrêté"), h("p", null, "Fermez cette fenêtre et relancez AccéléroAP. Les données déjà analysées sont enregistrées."))); }); }, 800); };
   }
 
   // ------------------------------------------------------------------ première étape d'une étude vide
   function pageStart(v) {
     var e = ST.etude, src = e.source === "nextcloud" ? !!(e.webdav && e.utilisateur) : !!e.dossier;
+    if (e.debut) add(v, A.msg("info", "Cette étude compte les mesures faites à partir du " + L.say(e.debut) + ". Celles d'avant, même présentes sur le dépôt, sont ignorées.", btn("Modifier", function () { A.go("reglages"); }, "sec mini")));
     add(v, h("div", { class: "bloc" }, h("h2", null, "Trois étapes avant les premiers résultats"), h("ul", { class: "liste" },
       h("li", { class: src ? "ok" : "neu" }, A.ico(src ? "ok" : "neu"), h("div", null, h("b", null, "Indiquer où arrivent les archives"), h("div", { class: "sous petit" }, src ? (e.source === "nextcloud" ? "Dépôt Nextcloud de " + e.utilisateur : e.dossier) : "Un dossier de cet ordinateur ou le dépôt Nextcloud.")), btn(src ? "Modifier" : "Choisir", function () { A.go("reglages"); }, src ? "sec mini" : "mini")),
       h("li", { class: "neu" }, A.ico("neu"), h("div", null, h("b", null, "Inscrire les participants et préparer les téléphones"), h("div", { class: "sous petit" }, "Un code QR par participant règle l'appli sans rien saisir.")), btn("Participants", function () { A.go("gens"); }, "sec mini"), btn("Codes QR", function () { A.go("qr"); }, "sec mini")),
@@ -119,8 +110,10 @@
   function blank(code) { var r = {}; REG.colonnes.forEach(function (c) { r[c.k] = ""; }); r.participant = code; return r; }
 
   // ------------------------------------------------------------------ préparation des téléphones
-  var Q = { e: 1, h: 11, w: 0, o: 7500, r: "08:15", ron: true, j: 1, l: "poche_avant", k: "", u: "", p: "" };
+  // réglages des téléphones : gardés avec l'étude, sauf les deux mots de passe
+  var Q = null;
   function pageQr(v) {
+    if (!Q) { Q = { e: 1, h: 11, w: 0, o: 7500, r: "08:15", ron: true, j: 1, l: "poche_avant", k: "", u: "", p: "" }; try { Object.assign(Q, JSON.parse(ST.etude.telephones || "{}")); } catch (x) { /* réglages illisibles : valeurs habituelles */ } }
     var out = h("div"), I = function (k, type, at) { return h("input", Object.assign({ type: type, value: Q[k], oninput: function (e) { Q[k] = type === "number" ? Number(e.target.value) : e.target.value.trim(); } }, at || {})); }, C = function (k, t) { return h("label", { class: "case" }, h("input", { type: "checkbox", checked: !!Q[k], onchange: function (e) { Q[k] = e.target.checked ? 1 : 0; } }), h("span", null, t)); };
     add(v, h("div", { class: "bloc nonimp" }, h("p", null, "Chaque participant scanne son code à la première ouverture de l'appli : son code d'anonymat, l'envoi des données et les réglages de l'étude sont remplis sans rien saisir."),
       h("div", { class: "form" }, h("fieldset", null, h("legend", null, "Envoi des journées"), h("div", { class: "deux" }, champ("Lien de dépôt Nextcloud", I("u", "text", { placeholder: "https://cloud.exemple.fr/s/…", spellcheck: "false" }), "Partage en mode « Dépôt de fichiers » : on peut y déposer, pas y lire."), champ("Mot de passe du lien", I("p", "text", { autocomplete: "off" }), "S'il y en a un. Il n'est pas enregistré ici.")), C("w", "Envoyer seulement en Wi-Fi")),
@@ -130,6 +123,7 @@
     function make(codes) {
       var b = Object.assign({}, Q, { codes: codes }); if (!Q.ron) b.r = ""; delete b.ron;
       api("qr", b).then(function (r) {
+        var g = {}; Object.keys(Q).forEach(function (k) { if (k !== "p" && k !== "k") g[k] = Q[k]; }); ST.etude.telephones = JSON.stringify(g); api("etude/telephones", { reglages: g }).catch(fail);
         out.textContent = ""; if (r.erreurs) return add(out, A.msg("ale", r.erreurs.join(" ")));
         if (!Q.u) add(out, h("div", { class: "nonimp" }, A.msg("att", "Sans lien de dépôt, les journées resteront sur les téléphones : il faudra les partager à la main.")));
         add(out, h("div", { class: "bloc" }, h("div", { class: "rang nonimp", style: "margin-bottom:14px" }, h("h2", { style: "flex:1" }, A.pl(r.codes.length, "code prêt", "codes prêts")), btn("Imprimer", function () { print(); }, "", "imp")), Q.p && h("p", { class: "aide nonimp", style: "margin-bottom:12px" }, "Ces codes contiennent le mot de passe du lien de dépôt : remettez à chacun le sien et ne les publiez pas."),
@@ -148,14 +142,17 @@
       else { var i = I(e, "dossier"); add(src, champ("Dossier des archives des téléphones (.zip)", pick(i, "dossier"), "Les fichiers de capteurs qui s'y trouvent sont laissés de côté : ils s'ajoutent par participant dans « Analyse comparative ».")); } };
     drawSrc(); var hor = h("div", { class: "deux" }), drawHor = function () { hor.textContent = ""; if (p.periode_mode === "horaires") add(hor, [champ("De", I(p, "periode_debut", "time")), champ("À", I(p, "periode_fin", "time"))]); }; drawHor();
     var per = S(p, "periode_mode", [["enregistrement", "Toute la durée enregistrée"], ["horaires", "Seulement entre deux heures"]]); per.addEventListener("change", drawHor); var pf = I(e, "participants", "text", { placeholder: "participants.csv, à côté de la base" });
-    var save = function (then) { api("etude/reglages", { etude: { titre: e.titre, source: e.source, dossier: e.dossier, webdav: e.webdav, utilisateur: e.utilisateur, axivity_emplacement: e.axivity_emplacement, participants: e.participants }, parametres: p }).then(function (s) { var old = JSON.stringify([ST.etude.parametres, ST.etude.axivity_emplacement]); ST = s; A.say("Réglages enregistrés"); var chg = old !== JSON.stringify([s.etude.parametres, s.etude.axivity_emplacement]); if (then || (chg && A.data())) { home = true; update(false); } else { A.rail(); A.go(A.data() ? "accueil" : "demarrer"); } }, fail); };
-    add(v, h("div", { class: "bloc" }, h("div", { class: "form" }, champ("Nom de l'étude", I(e, "titre"), "Affiché dans le logiciel et sur les bilans individuels."), h("fieldset", null, h("legend", null, "Où arrivent les archives"), src), h("fieldset", null, h("legend", null, "Capteurs de l'analyse comparative"), champ("Portés d'habitude à", S(e, "axivity_emplacement", [["hanche", "la hanche"], ["poignet", "le poignet"]]), "Détermine leurs seuils d'intensité. Modifiable pour chaque participant, sans effet sur les téléphones.")))));
+    var save = function (then) { api("etude/reglages", { etude: { titre: e.titre, source: e.source, dossier: e.dossier, webdav: e.webdav, utilisateur: e.utilisateur, axivity_emplacement: e.axivity_emplacement, participants: e.participants, debut: e.debut, fin: e.fin, seulement_fiche: e.seulement_fiche }, parametres: p }).then(function (s) { var sig = function (x) { return JSON.stringify([x.parametres, x.axivity_emplacement, x.debut, x.fin, x.seulement_fiche]); }, old = sig(ST.etude); ST = s; A.say("Réglages enregistrés"); var chg = old !== sig(s.etude); if (then || (chg && A.data())) { home = true; update(false); } else { A.rail(); A.go(A.data() ? "accueil" : "demarrer"); } }, fail); };
+    // un autre dépôt dans une étude qui a déjà des journées : nouvelle étude, ou suite de celle-ci ?
+    var check = function (then) { var o = ST.etude, was = o.source === "nextcloud" ? o.webdav : o.dossier, is = e.source === "nextcloud" ? e.webdav : e.dossier, same = function (x) { return String(x || "").trim().replace(/[\\/]+$/, ""); }; if (A.data() && same(was) && same(is) && same(was) !== same(is)) L.depotChanged(e, function () { save(then); }); else save(then); };
+    add(v, h("div", { class: "bloc" }, h("div", { class: "form" }, champ("Nom de l'étude", I(e, "titre"), "Affiché dans le logiciel et sur les bilans individuels."), h("fieldset", null, h("legend", null, "Où arrivent les archives"), src), L.scope(e), h("fieldset", null, h("legend", null, "Capteurs de l'analyse comparative"), champ("Portés d'habitude à", S(e, "axivity_emplacement", [["hanche", "la hanche"], ["poignet", "le poignet"]]), "Détermine leurs seuils d'intensité. Modifiable pour chaque participant, sans effet sur les téléphones.")))));
     add(v, h("div", { class: "bloc" }, h("h2", null, "Règles d'analyse"), h("p", { class: "sous petit" }, "Fixez-les avant de regarder les résultats. Tout changement recalcule la base."), h("div", { class: "form" },
       h("div", { class: "deux" }, champ("Durée de port minimale d'une journée valide (heures)", I(p, "port_min_h", "number", { min: 0.5, max: 24, step: 0.5 })), champ("Période analysée", per)), hor,
       h("div", { class: "deux" }, champ("Seuils d'intensité (ENMO) des téléphones", S(p, "jeu_enmo", [["hanche_hildebrand", "Hanche, ActiGraph (Hildebrand)"], ["hanche_geneactiv_hildebrand", "Hanche, GENEActiv (Hildebrand)"], ["poignet_hildebrand", "Poignet (Hildebrand)"]]), "Aucun de ces seuils n'a été établi pour un téléphone en poche."), champ("Classer l'intensité par tranches de", S(p, "classification_s", [[60, "60 secondes"], [5, "5 secondes"]], true)), champ("Durée minimale d'une période de MVPA (min)", I(p, "bout_mvpa_min", "number", { min: 1, max: 60 })), champ("Période sédentaire « longue » à partir de (min)", I(p, "sed_long_min", "number", { min: 5, max: 180 }))),
       h("label", { class: "case" }, h("input", { type: "checkbox", checked: p.regle_pose, onchange: function (x) { p.regle_pose = x.target.checked; } }), h("span", null, "Ne pas compter le téléphone posé sur un meuble (recommandé)")), champ("Fiche des participants", pick(pf, "fiche"), "Laissez vide pour utiliser participants.csv dans le dossier de l'étude."))));
-    add(v, h("div", { class: "rang" }, btn("Enregistrer", function () { save(false); }), btn("Enregistrer et actualiser les données", function () { save(true); }, "sec")));
-    add(v, h("div", { class: "bloc", style: "margin-top:24px" }, h("h2", null, "Fichiers et autres études"), h("p", { class: "sous petit" }, ST.etude.dossier_etude), h("div", { class: "rang" }, btn("Ouvrir le dossier", function () { api("ouvrir", { quoi: "dossier" }).catch(fail); }, "sec"), A.data() && btn("Tout recalculer", function () { update(true); }, "sec"), btn("Ouvrir une autre étude", chooseStudy, "sec"), btn("Nouvelle étude", newStudy, "sec"), btn("Démonstration", demo, "nu"))));
+    add(v, h("div", { class: "rang" }, btn("Enregistrer", function () { check(false); }), btn("Enregistrer et actualiser les données", function () { check(true); }, "sec")));
+    add(v, h("div", { class: "bloc", style: "margin-top:24px" }, h("h2", null, "Fichiers de l'étude"), h("p", { class: "sous petit" }, ST.etude.dossier_etude), h("div", { class: "rang" }, btn("Ouvrir le dossier", function () { api("ouvrir", { quoi: "dossier" }).catch(fail); }, "sec"), A.data() && btn("Tout recalculer", function () { update(true); }, "sec"), btn("Nouvelle étude à partir de celle-ci", function () { L.newStudy({ modele: true, utilisateur: ST.etude.utilisateur }); }, "sec"))));
+    var zero = h("div", { class: "bloc" }, h("h2", null, "Remettre l'étude à zéro"), h("p", null, "Pour écarter les essais avant le vrai recueil : l'étude repart vide et ignore toutes les mesures faites avant la date choisie. La version actuelle est rangée à part."), btn("Remettre à zéro", function () { L.reset(); }, "sec")); add(v, zero); L.oldVersions(zero);
   }
 
   // ------------------------------------------------------------------ capteurs : étude « Validation du logiciel »

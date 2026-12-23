@@ -37,7 +37,7 @@ STATE = ".acceleroap_etags.json"
 
 
 class NextcloudError(RuntimeError):
-    pass
+    code = 0                 # code HTTP, 0 si le serveur n'a pas répondu
 
 
 def get_password(user: str) -> str:
@@ -64,18 +64,32 @@ def _request(url: str, user: str, password: str, method: str = "GET", data: byte
     try:
         return urllib.request.urlopen(req, timeout=timeout)
     except urllib.error.HTTPError as e:
-        if e.code == 403:
-            raise NextcloudError("accès refusé à ce dossier : le dossier de dépôt a-t-il été partagé avec ce compte ?") from e
-        if e.code == 401:
-            raise NextcloudError("identifiant ou mot de passe d'application refusé par Nextcloud") from e
-        if e.code == 404:
-            raise NextcloudError(
-                f"dossier introuvable : {urllib.parse.unquote(url)} — utilisez l'adresse WebDAV affichée "
-                "dans VOS paramètres de fichiers Nextcloud (elle contient votre identifiant), suivie du "
-                "chemin du dossier tel qu'il apparaît dans vos fichiers") from e
-        raise NextcloudError(f"erreur {e.code} du serveur Nextcloud") from e
+        if method not in ("GET", "PROPFIND") or e.code not in (401, 403, 404):
+            err = NextcloudError("identifiant ou mot de passe d'application refusé par Nextcloud" if e.code == 401
+                                 else f"erreur {e.code} du serveur Nextcloud")
+            err.code = e.code
+            raise err from e
+        try:
+            _explain(e, url)
+        except NextcloudError as err:
+            err.code = e.code
+            raise
     except urllib.error.URLError as e:
         raise NextcloudError(f"serveur injoignable ({e.reason})") from e
+
+
+def _explain(e: urllib.error.HTTPError, url: str) -> None:
+    """Refus de lecture : dire quoi vérifier."""
+    if e.code == 403:
+        raise NextcloudError("accès refusé à ce dossier : le dossier de dépôt a-t-il été partagé avec ce compte ?") from e
+    if e.code == 401:
+        raise NextcloudError("identifiant ou mot de passe d'application refusé par Nextcloud") from e
+    if e.code == 404:
+        raise NextcloudError(
+            f"dossier introuvable : {urllib.parse.unquote(url)} — utilisez l'adresse WebDAV affichée "
+            "dans VOS paramètres de fichiers Nextcloud (elle contient votre identifiant), suivie du "
+            "chemin du dossier tel qu'il apparaît dans vos fichiers") from e
+    raise NextcloudError(f"erreur {e.code} du serveur Nextcloud") from e
 
 
 def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
@@ -103,14 +117,16 @@ def list_zips(webdav_url: str, user: str, password: str) -> list[dict]:
 
 
 def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path,
-                log=print, progress=None, cancelled=None) -> int:
-    """Télécharge dans `local_dir` les archives nouvelles ou modifiées. Renvoie leur nombre."""
+                log=print, progress=None, cancelled=None, keep=lambda name: True) -> int:
+    """Télécharge dans `local_dir` les archives nouvelles ou modifiées. Renvoie leur nombre.
+    `keep(nom)` faux : archive hors de l'étude, laissée sur Nextcloud."""
     step, stop = progress or (lambda *a: None), cancelled or (lambda: False)
     local = Path(local_dir)
     local.mkdir(parents=True, exist_ok=True)
     state_path = local / STATE
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
-    files = list_zips(webdav_url, user, password)
+    every = list_zips(webdav_url, user, password)
+    files = [f for f in every if keep(f["nom"])]
     n_new = 0
     base = normalize_url(webdav_url).rstrip("/") + "/"
     for i, f in enumerate(files):
@@ -134,5 +150,6 @@ def sync_folder(webdav_url: str, user: str, password: str, local_dir: str | Path
         state[f["nom"]] = f["etag"]
         n_new += 1
         state_path.write_text(json.dumps(state, indent=1))   # reprise possible après une coupure
-    log(f"Nextcloud : {len(files)} archive(s) dans le dépôt, {n_new} téléchargée(s)")
+    log(f"Nextcloud : {len(every)} archive(s) dans le dépôt, {n_new} téléchargée(s)"
+        + (f", {len(every) - len(files)} hors de l'étude" if len(files) < len(every) else ""))
     return n_new

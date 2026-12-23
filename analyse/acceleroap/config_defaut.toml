@@ -35,6 +35,13 @@ pose_duree_min = 10
 pose_facteur = 2.5
 pose_max_mg = 5.0
 
+[recueil]
+# Ce que l'étude retient du dépôt. debut : date (« 2027-01-04 ») ou date et heure ; tout ce qui a été
+# mesuré avant est ignoré. fin : dernière date retenue. Dans le logiciel, ces valeurs se règlent par
+# étude (Réglages, « Remettre à zéro »).
+debut = ""
+fin = ""
+
 [periode]
 # "enregistrement" : toute la durée enregistrée du jour (le participant lance
 #                    l'enregistrement en arrivant au travail et l'arrête en partant)

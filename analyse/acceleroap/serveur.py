@@ -29,8 +29,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import pandas as pd
 
-from . import __version__, capteurs, classes, codeqr, etude, fiche
+from . import __version__, capteurs, classes, codeqr, equipe, etude, fiche
 from .base import Cancelled, export_results, read_tables, set_exclusion, study_payload, update_database, upgrade
+from .nextcloud import NextcloudError
+from .recueil import parse_moment, window
 
 MAX_BODY = 5_000_000
 
@@ -83,10 +85,10 @@ class Study:
         self.later: threading.Timer | None = None
         self.checked: Path | None = None      # base dont le format a été vérifié
         self.upgrade_lock = threading.Lock()
-        for r in etude.load_prefs()["recentes"]:
-            if Path(r).exists():
-                self.db = Path(r)
-                break
+        self.edit_lock = threading.RLock()    # une seule écriture à la fois dans l'étude (fiche, exclusions, équipe)
+        self.team: dict = {"n": 0}            # dernier échange avec l'équipe, suivi par la page
+        self.team_timer: threading.Timer | None = None
+        etude.load_prefs()                    # reprend l'étude réglée dans la version 1 ; l'étude se choisit à l'écran
 
     # ---- lecture
     def need(self) -> Path:
@@ -95,8 +97,7 @@ class Study:
         return self.db
 
     def register_path(self) -> Path:
-        s = etude.load_study(self.need())
-        return Path(s["participants"]) if s["participants"] else self.need().parent / "participants.csv"
+        return etude.register_path(self.need())
 
     def ready(self) -> None:
         """Une base de la version 1 est mise à niveau dès l'ouverture, après une copie de sauvegarde."""
@@ -108,7 +109,7 @@ class Study:
             except (OSError, sqlite3.Error, ValueError) as e:
                 raise ApiError(f"Cette étude n'a pas pu être ouverte ou mise à niveau ({e}). Elle n'a pas été "
                                "modifiée. Fermez les autres logiciels qui l'utilisent (Nextcloud, OneDrive, "
-                               "DB Browser), puis relancez. Vous pouvez aussi ouvrir une autre étude dans Réglages.") from e
+                               "DB Browser), puis relancez. Vous pouvez aussi en ouvrir une autre avec « Changer d'étude ».") from e
             self.checked = self.db
 
     def state(self) -> dict:
@@ -118,9 +119,10 @@ class Study:
             pass                              # expliqué à la lecture des données
         out = {"version": __version__, "etude": None, "travail": self.job.view() if self.job else None,
                "dialogues": self.has_dialogs, "dossier_conseille": str(etude.documents()),
-               "recentes": [{"chemin": r, "titre": etude.study_title(r) or Path(r).parent.name}
-                            for r in etude.load_prefs()["recentes"] if Path(r).exists()]}
-        if self.db is not None:
+               "equipe": self.team}
+        if self.db is None:
+            out["etudes"] = etude.known_studies()
+        else:
             s = etude.load_study(self.db)
             info = {}
             if self.db.exists():
@@ -145,12 +147,13 @@ class Study:
         self.ready()
         con = sqlite3.connect(db)
         try:
-            t = read_tables(con)
+            cfg = etude.study_config(db)
+            t = read_tables(con, cfg)
         finally:
             con.close()
         if t["jours"].empty:
             return None
-        return study_payload(t, etude.study_config(db), self.register_path(), etude.study_title(db))
+        return study_payload(t, cfg, self.register_path(), etude.study_title(db))
 
     # ---- étude
     def open_study(self, path: str) -> None:
@@ -162,10 +165,31 @@ class Study:
             db = found[0]
         if not db.exists() or db.suffix.lower() != ".sqlite":
             raise ApiError(f"Étude introuvable : {path}")
-        self.db = db.resolve()
-        etude.remember(self.db)
+        self._switch(db)
 
-    def new_study(self, titre: str, dossier: str) -> None:
+    def _switch(self, db: Path | None) -> None:
+        """Change d'étude ; le mot de passe est oublié si le compte n'est plus le même."""
+        self.idle("Attendez la fin de l'analyse en cours avant de changer d'étude.")
+        self.flush()
+        before = etude.load_study(self.db)["utilisateur"] if self.db else ""
+        self.db = db.resolve() if db else None
+        self.job, self.team = None, {"n": self.team["n"]}
+        if self.db:
+            etude.remember(self.db)
+            now = etude.load_study(self.db)["utilisateur"]
+            if before and now and now != before:
+                self.password = os.environ.get("ACCELEROAP_MDP", "")
+
+    def idle(self, message: str) -> None:
+        if self.job and self.job.running:
+            raise ApiError(message)
+
+    def close_study(self) -> None:
+        self._switch(None)
+
+    def new_study(self, titre: str, dossier: str, modele: str = "", reglages: dict | None = None) -> None:
+        """`modele` : étude dont on reprend les règles d'analyse et les réglages des téléphones."""
+        self.idle("Attendez la fin de l'analyse en cours avant de créer une étude.")
         titre, folder = titre.strip(), Path(dossier.strip())
         if not titre:
             raise ApiError("Donnez un nom à l'étude.")
@@ -175,7 +199,13 @@ class Study:
         db = folder / etude.DB_NAME
         if db.exists():
             raise ApiError("Ce dossier contient déjà une étude. Ouvrez-la, ou choisissez un autre dossier.")
-        etude.save_study(db, {"titre": titre, "source": "nextcloud"})   # origine habituelle des journées
+        keep = {}
+        if modele:
+            m = Path(modele)
+            keep = {k: v for k, v in etude.load_study(m).items() if k in ("source", "utilisateur", "axivity_emplacement", "telephones", "nom")}
+            if etude.params_file(m).exists():
+                shutil.copy2(etude.params_file(m), folder / "parametres.toml")
+        etude.save_study(db, {"source": "nextcloud", **keep, **(reglages or {}), "titre": titre})   # Nextcloud : origine habituelle
         con = sqlite3.connect(db)
         try:
             from .base import _prepare
@@ -183,8 +213,75 @@ class Study:
             con.commit()
         finally:
             con.close()
-        self.db = db.resolve()
-        etude.remember(self.db)
+        self._switch(db)
+
+    def reset(self, debut: str, garder_fiche: bool) -> dict:
+        """Remet l'étude à zéro ; l'ancienne version reste ouvrable."""
+        self.idle("Une analyse est en cours. Attendez qu'elle se termine.")
+        self.ready()
+        self.flush()
+        with self.edit_lock:
+            try:
+                old = etude.reset_study(self.need(), debut, garder_fiche)
+            except ValueError as e:
+                raise ApiError(str(e)) from e
+            except OSError as e:
+                raise ApiError(f"La remise à zéro n'a pas pu se faire : {e}.") from e
+        self.job = None
+        self.share_later(0)
+        return {"ancienne": str(old)}
+
+    # ---- équipe
+    def team_store(self):
+        s = etude.load_study(self.need())
+        if not s["equipe"]:
+            return None
+        if equipe.is_web(s["equipe"]) and not self.password:
+            raise ApiError("MOT_DE_PASSE")
+        return equipe.store(s["equipe"], s["utilisateur"], self.password)
+
+    def team_sync(self, log=lambda *_: None, analyse: bool = False) -> dict | None:
+        """Échange avec l'équipe ; None si l'étude n'est pas partagée. `analyse` : la base est recalculée juste après."""
+        db, st = self.need(), self.team_store()
+        if st is None:
+            return None
+        self.team = {**self.team, "en_cours": True}
+        try:
+            r = equipe.sync(db, st, lock=self.edit_lock)
+        except (equipe.TeamError, NextcloudError, OSError) as e:
+            self.team = {"n": self.team["n"] + 1, "erreur": str(e)}
+            if getattr(e, "code", 0) == 401:
+                self.password = ""            # redemandé au prochain essai
+            raise
+        for title, key in (("Reçu de l'équipe", "recu"), ("Envoyé à l'équipe", "envoye"), ("Désaccord, valeur partagée gardée", "desaccords")):
+            for t in r[key]:
+                log(f"{title} : {t}")
+        self.team = {"n": self.team["n"] + 1, "erreur": "", "le": time.strftime("%H:%M"), **r, "recalcul": r["recalcul"] and not analyse}
+        return r
+
+    def share_later(self, delay_s: float = 1.2) -> None:
+        """Après une modification : l'envoie à l'équipe en arrière-plan. Sans mot de passe, elle partira à la
+        prochaine actualisation."""
+        if self.db is None or not etude.load_study(self.db)["equipe"]:
+            return
+        if self.team_timer:
+            self.team_timer.cancel()
+        db = self.db
+
+        def run():
+            if self.db != db:
+                return
+            if self.job and self.job.running:
+                return self.share_later(3)
+            try:
+                r = self.team_sync()
+                if r and r["recu"]:
+                    self.rewrite_outputs()
+            except Exception:  # noqa: BLE001 — l'erreur est dans self.team, montrée par la page
+                pass
+        self.team_timer = threading.Timer(delay_s, run)
+        self.team_timer.daemon = True
+        self.team_timer.start()
 
     # ---- travaux
     def start(self, name: str, target) -> None:
@@ -210,6 +307,7 @@ class Study:
 
     def refresh(self, password: str | None, full: bool) -> None:
         db, s = self.need(), etude.load_study(self.need())
+        self.ready()
         if password:
             self.password = password
         if s["source"] == "nextcloud":
@@ -221,16 +319,22 @@ class Study:
                 raise ApiError("MOT_DE_PASSE")
         elif not s["dossier"] or not Path(s["dossier"]).is_dir():
             raise ApiError("Choisissez le dossier des archives dans Réglages.")
-        cfg = etude.study_config(db)
 
         def work(job: Job):
+            if s["equipe"]:
+                job.progress(0, 0, "Échange avec l'équipe")
+                try:
+                    self.team_sync(job.log, analyse=True)
+                except (equipe.TeamError, NextcloudError, ApiError, OSError) as e:
+                    job.log(f"Échange avec l'équipe impossible : {e} L'analyse continue avec vos réglages.")
+            cfg = etude.study_config(db)       # après l'échange : l'équipe a pu changer les règles
             depot = Path(s["dossier"]) if s["source"] != "nextcloud" else db.parent / "archives_recues"
             if s["source"] == "nextcloud":
-                from .nextcloud import NextcloudError, sync_folder
+                from .nextcloud import sync_folder
                 job.progress(0, 0, "Récupération des archives sur Nextcloud")
                 try:
                     sync_folder(s["webdav"], s["utilisateur"], self.password, depot, log=job.log,
-                                progress=job.progress, cancelled=lambda: job.cancel)
+                                progress=job.progress, cancelled=lambda: job.cancel, keep=window(cfg).archive)
                 except NextcloudError as e:
                     if "refusé par Nextcloud" in str(e):
                         self.password = ""
@@ -258,6 +362,7 @@ class Study:
     def demo(self) -> None:
         import tempfile
         root = Path(tempfile.gettempdir()) / "AcceleroAP_demonstration"
+        self.flush()
 
         def work(job: Job):
             from .demo import build
@@ -289,6 +394,16 @@ class Study:
         self.later = threading.Timer(delay_s, run)
         self.later.start()
 
+    def flush(self) -> None:
+        """Écrit tout de suite ce qui attendait (avant de changer d'étude)."""
+        if self.later and self.later.is_alive():
+            self.later.cancel()
+            try:
+                self.rewrite_outputs()
+            except Exception:  # noqa: BLE001
+                pass
+        self.later = None
+
     # ---- choix de fichiers (fenêtre du système)
     def ask_path(self, kind: str, initial: str = "") -> str:
         if not self.has_dialogs:
@@ -302,7 +417,8 @@ class Study:
 def _register_view(st: Study) -> dict:
     df = fiche.load_register(st.register_path())
     extra = [c for c in df.columns if c not in fiche.KEYS]
-    codes = sorted(fiche.codes_in_results(st.need().parent))
+    w = window({"recueil": {k: v for k, v in etude.study_config(st.need())["recueil"].items() if k != "codes"}})
+    codes = sorted(fiche.codes_in_results(st.need().parent, w))
     return {"colonnes": [{"k": k, "label": lab, "type": kind} for k, lab, kind in fiche.COLUMNS]
             + [{"k": c, "label": c, "type": "text", "libre": True} for c in extra],
             "lignes": df.to_dict(orient="records"), "codes_donnees": codes, "chemin": str(st.register_path())}
@@ -324,9 +440,10 @@ def _save_register(st: Study, body: dict) -> dict:
     path = st.register_path()
     if path.suffix.lower() in (".xlsx", ".xls"):
         raise ApiError("La fiche est un fichier Excel : modifiez-la dans Excel, ou videz son chemin dans Réglages pour utiliser participants.csv.")
-    if path.exists():
-        shutil.copy2(path, path.with_suffix(".sauvegarde.csv"))
-    fiche.save_register(df, path)
+    with st.edit_lock:
+        if path.exists():
+            shutil.copy2(path, path.with_suffix(".sauvegarde.csv"))
+        fiche.save_register(df, path)
     return {"ok": True}
 
 
@@ -366,16 +483,78 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
         st.open_study(body["chemin"])
         return st.state()
     if route == "etude/nouvelle":
-        st.new_study(body.get("titre", ""), body.get("dossier", ""))
+        st.new_study(body.get("titre", ""), body.get("dossier", ""), body.get("modele", ""), body.get("reglages"))
+        return st.state()
+    if route == "etude/fermer":
+        st.close_study()
+        return st.state()
+    if route == "etude/oublier":
+        etude.forget(body["chemin"])
+        return st.state()
+    if route == "etude/remise_a_zero":
+        return st.reset(body.get("debut", ""), bool(body.get("garder_fiche", True)))
+    if route == "etude/anciennes":
+        return {"versions": etude.old_versions(st.need())}
+    if route == "etude/telephones":            # réglages des codes QR, sans les mots de passe
+        keep = {k: v for k, v in (body.get("reglages") or {}).items() if k not in ("p", "k")}
+        with st.edit_lock:
+            etude.save_study(st.need(), {"telephones": json.dumps(keep, ensure_ascii=False, sort_keys=True)})
+        st.share_later()
+        return {"ok": True}
+    if route == "equipe":
+        return equipe.view(st.need())
+    if route == "equipe/partager":
+        address = body.get("adresse", "").strip()
+        if equipe.is_web(address):
+            st.password = body.get("mdp") or st.password
+            if not st.password:
+                raise ApiError("MOT_DE_PASSE")
+        with st.edit_lock:
+            equipe.share(st.need(), address, body.get("nom", "").strip(), st.password)
+        st.team = {"n": st.team["n"] + 1, "erreur": "", "le": time.strftime("%H:%M")}
+        return equipe.view(st.need())
+    if route == "equipe/synchroniser":
+        st.idle("Une analyse est en cours : l'échange se fera avec elle.")
+        st.password = body.get("mdp") or st.password
+        r = st.team_sync()
+        if r and r["recu"]:
+            st.rewrite_outputs()
+        return {**(r or {}), "equipe": equipe.view(st.need())}
+    if route == "equipe/quitter":
+        equipe.leave(st.need())
+        st.team = {"n": st.team["n"] + 1}
+        return equipe.view(st.need())
+    if route == "equipe/rejoindre":
+        folder = Path(body.get("dossier", "").strip())
+        if not body.get("dossier", "").strip() or not folder.is_absolute():
+            raise ApiError("Choisissez le dossier où ranger l'étude sur cet ordinateur.")
+        st.idle("Attendez la fin de l'analyse en cours.")
+        db = equipe.join(body.get("adresse", "").strip(), body.get("utilisateur", "").strip(), body.get("mdp", ""),
+                         body.get("nom", "").strip(), folder)
+        st._switch(db)
+        st.password = body.get("mdp") or st.password
         return st.state()
     if route == "etude/reglages":
-        db = st.need()
-        if body.get("parametres"):
-            try:
-                etude.write_params(db, body["parametres"])
-            except (ValueError, TypeError) as e:
-                raise ApiError(f"Réglage refusé : {e}") from e
-        etude.save_study(db, body.get("etude") or {})
+        db, new = st.need(), body.get("etude") or {}
+        try:
+            if new.get("debut"):
+                parse_moment(new["debut"])
+            if new.get("fin") and new.get("debut") and new["fin"] < parse_moment(new["debut"]).date().isoformat():
+                raise ApiError("La fin du recueil est avant son début.")
+        except ApiError:
+            raise
+        except ValueError as e:
+            raise ApiError("Début du recueil : date illisible.") from e
+        with st.edit_lock:
+            if body.get("parametres"):
+                try:
+                    etude.write_params(db, body["parametres"])
+                except (ValueError, TypeError) as e:
+                    raise ApiError(f"Réglage refusé : {e}") from e
+            etude.save_study(db, new)
+        if any(k in new for k in ("fin", "seulement_fiche")):
+            st.rewrite_later()
+        st.share_later()
         return st.state()
     if route == "actualiser":
         st.refresh(body.get("mdp"), bool(body.get("complet")))
@@ -396,12 +575,15 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
         r = _save_register(st, body)
         if r.get("ok"):
             st.rewrite_outputs()
+            st.share_later()
         return r
     if route == "participants/codes":
         return {"codes": _new_codes(st, max(1, min(200, int(body.get("nombre", 1)))))}
     if route == "exclusion":
-        set_exclusion(st.need(), body["participant"], body["source"], body.get("date", ""), body.get("motif"))
+        with st.edit_lock:
+            set_exclusion(st.need(), body["participant"], body["source"], body.get("date", ""), body.get("motif"))
         st.rewrite_outputs()
+        st.share_later()
         return {"ok": True}
     if route == "capteur/ajouter":
         st.pair(body)
@@ -428,12 +610,20 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
     if route == "classes/apprendre":
         return classes.learn(st.need(), body["chemin"])
     if route == "validation/plage":
-        capteurs.set_cut(st.need(), body["participant"], body["date"], body["debut"], body["fin"], bool(body.get("retirer")))
+        with st.edit_lock:
+            capteurs.set_cut(st.need(), body["participant"], body["date"], body["debut"], body["fin"], bool(body.get("retirer")))
         st.rewrite_later()
+        st.share_later()
         return {"ok": True}
     if route == "qr":
         return _qr(body)
     if route == "ouvrir":
+        if body.get("quoi") == "etude":        # dossier d'une étude de la liste, avant de l'ouvrir
+            folder = Path(body.get("chemin", "")).parent
+            if str(Path(body.get("chemin", ""))) not in {e["chemin"] for e in etude.known_studies()} or not folder.is_dir():
+                raise ApiError("Dossier introuvable.")
+            open_path(folder)
+            return {"ok": True}
         db = st.need()
         target = {"excel": db.with_suffix(".xlsx"), "dossier": db.parent, "page": db.parent / "explorateur.html",
                   "bilans": db.parent / "rapports" / "index.html", "classes": db.parent / classes.FOLDER, "fiche": st.register_path()}.get(body.get("quoi", ""))
@@ -444,7 +634,7 @@ def handle(st: Study, route: str, body: dict) -> dict | None:
     raise KeyError(route)
 
 
-GET_ROUTES = {"etat", "donnees", "travail", "participants", "capteur/fichiers"}
+GET_ROUTES = {"etat", "donnees", "travail", "participants", "capteur/fichiers", "equipe", "etude/anciennes"}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -519,8 +709,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _run(self, route: str, body: dict):
         try:
             self._json(handle(self.study, route, body))
-        except (ApiError, capteurs.PairingError, classes.LearningError) as e:
+        except (ApiError, capteurs.PairingError, classes.LearningError, equipe.TeamError) as e:
             self._json({"erreur": str(e)}, 422)
+        except NextcloudError as e:
+            if e.code == 401:
+                self.study.password = ""
+            self._json({"erreur": str(e)[:1].upper() + str(e)[1:] + "."}, 422)
         except KeyError as e:
             self._json({"erreur": f"Demande incomplète ou inconnue ({e})."}, 404)
         except PermissionError as e:
@@ -540,9 +734,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         st = self.study
         with st.lock:
             st.clients += 1
-        last = None
+        last, team = None, st.team            # l'état actuel est déjà dans « etat » : seuls les échanges suivants sont annoncés
         try:
             while True:
+                if st.team != team:           # échange avec l'équipe terminé en arrière-plan
+                    team = st.team
+                    self.wfile.write(f"event: equipe\ndata: {json.dumps(team, ensure_ascii=False)}\n\n".encode("utf-8"))
                 view = json.dumps(st.job.view(), ensure_ascii=False) if st.job else "null"
                 if view != last:
                     self.wfile.write(f"data: {view}\n\n".encode("utf-8"))

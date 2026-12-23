@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import sys
 from pathlib import Path
 
@@ -56,6 +57,14 @@ def validate(cfg: dict) -> None:
         raise ValueError("epoques.classification_s doit valoir 5 ou 60")
     if cfg["periode"]["mode"] not in ("enregistrement", "horaires"):
         raise ValueError("periode.mode doit valoir 'enregistrement' ou 'horaires'")
+    from .recueil import parse_moment
+    for key in ("debut", "fin"):
+        v = cfg["recueil"].get(key)
+        try:
+            if v:
+                parse_moment(v) if key == "debut" else dt.date.fromisoformat(v)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"recueil.{key} : date illisible ({v!r})") from e
     fs = cfg["signal"]["frequence_hz"]
     if fs not in (30, 40, 50, 60, 100):
         raise ValueError("signal.frequence_hz : utilisez 30 (recommandé), 40, 50, 60 ou 100")
