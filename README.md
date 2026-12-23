@@ -43,7 +43,8 @@ Mesure de l'activité physique et de la sédentarité au travail avec l'accélé
 | Onglet | Contenu |
 |---|---|
 | Aujourd'hui | démarrer, terminer ou reprendre la mesure ; frise de la journée ; pas et mouvements si l'étude les montre ; alerte si des mesures manquent |
-| Mes journées | état de chaque journée (envoyée, en attente, refusée, sur ce téléphone seulement), envoi, partage d'une archive, effacement |
+| Journées | état de chaque journée (envoyée, en attente, refusée, sur ce téléphone seulement), envoi, partage d'une archive, effacement |
+| Explorer | graphiques détaillés pour les curieux : une journée minute par minute, ou l'évolution d'une journée à l'autre |
 | Réglages | rappel, emplacement du téléphone, fiabilité, conseils, **espace investigateur** |
 
 L'**espace investigateur**, protégé par un code si vous en choisissez un, regroupe ce que le
@@ -54,7 +55,15 @@ Garanties sur les données :
 * une journée ne peut être effacée que si le serveur a confirmé l'avoir reçue, ou si la personne a
   confirmé qu'une archive partagée est bien arrivée ;
 * une mesure reprise après l'envoi remet la journée « à envoyer » ;
-* en mode étude, la frise montre seulement que la mesure fonctionne.
+* en mode étude, la frise montre seulement que la mesure fonctionne, et l'onglet *Explorer* disparaît.
+
+L'onglet **Explorer** se calcule sur le téléphone, sans rien envoyer, à partir des journées qui y sont
+encore (70 au plus) et de la seule personne dont le code est réglé.
+
+| Vue | Graphiques |
+|---|---|
+| Une journée | minute par minute (mouvement ou pas), répartition du temps, pas cumulés comparés aux autres journées, assis / debout (poche avant), moments sans bouger, allure de marche |
+| Dans le temps | par jour ou par semaine, au choix ramené à 8 h de mesure ; heures actives ; journée type ; repères personnels |
 
 Pendant la mesure, un service au premier plan (type « santé ») lit l'accéléromètre à 50 Hz, même
 écran éteint. Il écrit le signal brut, calcule les minutes au fil de l'eau et note le podomètre du

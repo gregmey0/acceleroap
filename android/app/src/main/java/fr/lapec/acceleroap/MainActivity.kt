@@ -46,6 +46,7 @@ import fr.lapec.acceleroap.ui.AcceleroTheme
 import fr.lapec.acceleroap.ui.AppIcon
 import fr.lapec.acceleroap.ui.CheckScreen
 import fr.lapec.acceleroap.ui.DaysScreen
+import fr.lapec.acceleroap.ui.ExploreScreen
 import fr.lapec.acceleroap.ui.HomeScreen
 import fr.lapec.acceleroap.ui.InvestigatorScreen
 import fr.lapec.acceleroap.ui.OnboardingContent
@@ -59,6 +60,27 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { AcceleroTheme { App() } }
+    }
+}
+
+/** Onglets. « Explorer » disparaît en mode étude, quand le participant ne voit pas ses résultats. */
+enum class Tab(val label: String, val icon: Int) {
+    TODAY("Aujourd'hui", R.drawable.ic_jour), DAYS("Journées", R.drawable.ic_journees),
+    EXPLORE("Explorer", R.drawable.ic_explorer), SETTINGS("Réglages", R.drawable.ic_reglages);
+
+    companion object {
+        fun shown(showResults: Boolean): List<Tab> = entries.filter { it != EXPLORE || showResults }
+    }
+}
+
+@Composable
+fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+        tabs.forEach { t ->
+            val on = t == selected
+            NavigationBarItem(selected = on, onClick = { onSelect(t) }, label = { Text(t.label, maxLines = 1) },
+                icon = { AppIcon(t.icon, tint = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) })
+        }
     }
 }
 
@@ -90,7 +112,7 @@ fun App() {
     val tick = visibleTicker()
     val recording by LiveState.recording.collectAsState()
     var onboarded by remember { mutableStateOf(prefs.onboarded) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     var page by rememberSaveable { mutableStateOf<Page?>(null) }
     var step by rememberSaveable { mutableStateOf(Step.WELCOME) }
     var error by rememberSaveable { mutableStateOf("") }
@@ -134,7 +156,7 @@ fun App() {
                     onBattery = { DeviceCheck.requestIgnoreBatteryOptimizations(ctx) },
                     onNotifications = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else Brand.startFirst(ctx, listOf(DeviceCheck.notificationSettings(ctx))) },
                     onActivity = { if (Build.VERSION.SDK_INT >= 29) permission.launch(Manifest.permission.ACTIVITY_RECOGNITION) },
-                    onFinish = { check -> prefs.onboarded = true; onboarded = true; tab = if (check) 2 else 0; page = if (check) Page.CHECK else null })
+                    onFinish = { check -> prefs.onboarded = true; onboarded = true; tab = if (check) Tab.SETTINGS else Tab.TODAY; page = if (check) Page.CHECK else null })
             }
         }
         return
@@ -142,8 +164,9 @@ fun App() {
 
     if (error.isNotBlank()) AlertDialog(onDismissRequest = { error = "" }, confirmButton = { TextButton(onClick = { error = "" }) { Text("Compris") } },
         title = { Text("Code non lu") }, text = { Text(error) })
-    BackHandler(page != null || tab != 0) { if (page != null) page = null else tab = 0 }
-    val tabs = listOf("Aujourd'hui" to R.drawable.ic_jour, "Mes journées" to R.drawable.ic_journees, "Réglages" to R.drawable.ic_reglages)
+    BackHandler(page != null || tab != Tab.TODAY) { if (page != null) page = null else tab = Tab.TODAY }
+    val tabs = remember(tick, rev) { Tab.shown(prefs.showResults) }
+    if (tab !in tabs) tab = Tab.TODAY
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -153,22 +176,15 @@ fun App() {
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
             }
         },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                tabs.forEachIndexed { i, (label, icon) ->
-                    val on = tab == i
-                    NavigationBarItem(selected = on, onClick = { tab = i; page = null }, label = { Text(label) },
-                        icon = { AppIcon(icon, tint = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant) })
-                }
-            }
-        },
+        bottomBar = { TabBar(tabs, tab) { tab = it; page = null } },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
                 page == Page.CHECK -> CheckScreen(prefs, tick)
                 page == Page.INVESTIGATOR -> InvestigatorScreen(prefs, storage.root.absolutePath, onScan = { if (!recording) startScan() }, rev = rev)
-                tab == 0 -> HomeScreen(prefs, storage, tick, onOpenDays = { tab = 1 }, onOpenCheck = { page = Page.CHECK })
-                tab == 1 -> DaysScreen(prefs, storage, tick)
+                tab == Tab.TODAY -> HomeScreen(prefs, storage, tick, onOpenDays = { tab = Tab.DAYS }, onOpenCheck = { page = Page.CHECK })
+                tab == Tab.DAYS -> DaysScreen(prefs, storage, tick)
+                tab == Tab.EXPLORE -> ExploreScreen(prefs, storage, tick)
                 else -> SettingsScreen(prefs, version, tick, onCheck = { page = Page.CHECK }, onInvestigator = { page = Page.INVESTIGATOR })
             }
         }

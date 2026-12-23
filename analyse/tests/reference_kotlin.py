@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from acceleroap.classification import minute_max_sd  # noqa: E402
 from acceleroap.config import load_config  # noqa: E402
 from acceleroap.metriques import compute_day_epochs  # noqa: E402
 from acceleroap.pas import detect_steps  # noqa: E402
@@ -36,10 +37,11 @@ def build():
     steps = detect_steps(r.t_ms, r.xyz_g, r.seg, fs, cfg)
     d0 = int(dt.datetime(2026, 12, 7, tzinfo=tz).timestamp() * 1000)
     m = compute_day_epochs(r.t_ms, r.xyz_g, steps, d0, d0 + 86_400_000, cfg).minutes
+    m["sd_max"] = minute_max_sd(m)
     m = m[m["n"] > 0]
     sig = "".join(f"{a},{b},{c},{d}\n" for a, (b, c, d) in zip(t, xyz))
-    exp = "debut_ms,n,enmo_mg,mad_mg,pas,incl_deg\n" + "".join(
-        f"{int(x.t_ms)},{int(x.n)},{x.enmo_mg:.4f},{'' if np.isnan(x.mad_mg) else f'{x.mad_mg:.4f}'},{int(x.pas)},{x.incl_deg:.4f}\n" for x in m.itertuples())
+    exp = "debut_ms,n,enmo_mg,mad_mg,pas,incl_deg,sd_max_mg\n" + "".join(
+        f"{int(x.t_ms)},{int(x.n)},{x.enmo_mg:.4f},{'' if np.isnan(x.mad_mg) else f'{x.mad_mg:.4f}'},{int(x.pas)},{x.incl_deg:.4f},{x.sd_max:.4f}\n" for x in m.itertuples())
     return sig, exp
 
 

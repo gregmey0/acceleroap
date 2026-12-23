@@ -165,7 +165,7 @@ fun InvestigatorScreen(prefs: Prefs, dataFolder: String, onScan: () -> Unit, rev
                 supportingText = { Text(if (codeOk || participant.isBlank()) "3 lettres puis 3 chiffres, jamais le nom de la personne" else "Pas encore enregistré : 3 lettres puis 3 chiffres") },
                 singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.fillMaxWidth())
             Muted("Les journées déjà enregistrées gardent le code qu'elles avaient.")
-            SwitchRow("Montrer ses résultats au participant", "À désactiver pour ne pas influencer ses habitudes", show) { show = it; prefs.showResults = it }
+            SwitchRow("Montrer ses résultats au participant", "Pas, mouvements et onglet Explorer. À désactiver pour ne pas influencer ses habitudes", show) { show = it; prefs.showResults = it }
             OutlinedTextField(hours, { v -> hours = v.filter { it.isDigit() }.take(2); hours.toIntOrNull()?.takeIf { it in 1..24 }?.let { prefs.maxHours = it } }, label = { Text("Arrêt automatique après (heures)") },
                 isError = hours.toIntOrNull()?.let { it !in 1..24 } ?: true, singleLine = true, enabled = !recording, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
             if (show) OutlinedTextField(goal, { v -> goal = v.filter { it.isDigit() }.take(5); goal.toIntOrNull()?.takeIf { it >= 500 }?.let { prefs.stepGoal = it } }, label = { Text("Repère de pas affiché") },

@@ -46,17 +46,17 @@ private val AppType = Typography(
 /** Couleurs des données et des états, choisies séparément pour le clair et le sombre. */
 @Immutable
 data class DataColors(
-    val still: Color, val light: Color, val moderate: Color, val vigorous: Color, val recorded: Color, val track: Color,
+    val still: Color, val light: Color, val moderate: Color, val vigorous: Color, val down: Color, val recorded: Color, val track: Color,
     val ok: Color, val okSoft: Color, val warn: Color, val warnSoft: Color, val badSoft: Color,
 )
 
 private val LightData = DataColors(
-    still = Color(0xFF5F95CC), light = Color(0xFFE0A520), moderate = Color(0xFFDF5A1C), vigorous = Color(0xFF95204A),
+    still = Color(0xFF5F95CC), light = Color(0xFFE0A520), moderate = Color(0xFFDF5A1C), vigorous = Color(0xFF95204A), down = Color(0xFFB3C1C7),
     recorded = Color(0xFF0B6470), track = Color(0xFFE3EBED),
     ok = Color(0xFF1A7446), okSoft = Color(0xFFE0F2E8), warn = Color(0xFF8A5300), warnSoft = Color(0xFFFDEFD3), badSoft = Color(0xFFFBE6E4),
 )
 private val DarkData = DataColors(
-    still = Color(0xFF5B8FC6), light = Color(0xFFDBA52C), moderate = Color(0xFFEE6E36), vigorous = Color(0xFFD7588A),
+    still = Color(0xFF5B8FC6), light = Color(0xFFDBA52C), moderate = Color(0xFFEE6E36), vigorous = Color(0xFFD7588A), down = Color(0xFF56707A),
     recorded = Color(0xFF7CC7D2), track = Color(0xFF24383F),
     ok = Color(0xFF7ED3A4), okSoft = Color(0xFF17382A), warn = Color(0xFFF2BD45), warnSoft = Color(0xFF3B2E12), badSoft = Color(0xFF45201D),
 )

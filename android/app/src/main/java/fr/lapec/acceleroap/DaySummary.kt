@@ -20,15 +20,7 @@ data class DaySummary(
 ) {
     companion object {
         fun from(date: String, records: List<MinuteRecord>, zone: ZoneId = ZoneId.systemDefault()): DaySummary {
-            // fusion des éventuelles lignes en double pour une même minute
-            val byMinute = java.util.TreeMap<Long, MinuteRecord>()
-            for (r in records) {
-                val old = byMinute[r.startMs]
-                byMinute[r.startMs] = if (old == null) r else {
-                    val main = if (old.n >= r.n) old else r
-                    main.copy(steps = old.steps + r.steps, hwSteps = old.hwSteps + r.hwSteps)
-                }
-            }
+            val byMinute = mergeMinutes(records)
             val hours = IntArray(24)
             var steps = 0; var hw = 0; var active = 0; var still = 0
             var longest = 0; var run = 0; var breaks = 0; var recorded = 0
@@ -61,6 +53,19 @@ data class DaySummary(
             return DaySummary(date, recorded, steps, hw, active, still, longest, breaks, hours)
         }
     }
+}
+
+/** Une seule ligne par minute, dans l'ordre : une mesure relancée peut en écrire deux. */
+fun mergeMinutes(records: List<MinuteRecord>): java.util.TreeMap<Long, MinuteRecord> {
+    val out = java.util.TreeMap<Long, MinuteRecord>()
+    for (r in records) {
+        val old = out[r.startMs]
+        out[r.startMs] = if (old == null) r else {
+            val main = if (old.n >= r.n) old else r
+            main.copy(steps = old.steps + r.steps, hwSteps = old.hwSteps + r.hwSteps)
+        }
+    }
+    return out
 }
 
 /** Portion de la frise d'une journée : minutes consécutives de même niveau. */

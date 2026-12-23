@@ -15,6 +15,7 @@ import fr.lapec.acceleroap.ui.CheckContent
 import fr.lapec.acceleroap.ui.CheckState
 import fr.lapec.acceleroap.ui.DayItem
 import fr.lapec.acceleroap.ui.DaysContent
+import fr.lapec.acceleroap.ui.ExploreContent
 import fr.lapec.acceleroap.ui.HomeContent
 import fr.lapec.acceleroap.ui.HomeState
 import fr.lapec.acceleroap.ui.OnboardingContent
@@ -80,7 +81,44 @@ class ScreensTest {
     @Test fun journees() = shot("journees") { DaysContent(days(), true, true, "", "", "2026-12-06", {}, {}, {}, {}) }
     @Test fun journees_refus() = shot("journees_refus", true) { DaysContent(days().map { if (it.status == DayStatus.WAITING) it.copy(status = DayStatus.REFUSED) else it }, false, true, "le lien d'envoi n'existe plus (expiré ou supprimé)", "", null, {}, {}, {}, {}) }
 
-    @Test fun reglages() = shot("reglages") { SettingsContent(SettingsState("ABC123", true, "08:15", true, "Poche avant du pantalon", false, true, "2.0.0"), {}, {}, {}, {}, {}, {}, {}) }
+    @Test fun reglages() = shot("reglages") { SettingsContent(SettingsState("ABC123", true, "08:15", true, "Poche avant du pantalon", false, true, "2.1.0"), {}, {}, {}, {}, {}, {}, {}) }
+
+    // ---- onglet Explorer : écrans hauts pour montrer toute la page
+    private val explored by lazy {
+        fun minutes(day: Int): List<MinuteRecord> {
+            val r = java.util.Random(day * 7L)
+            val out = ArrayList<MinuteRecord>()
+            val start = at(8, 10 + r.nextInt(25), 1) + (day - 1) * 86_400_000L
+            val n = 440 + r.nextInt(70)
+            fun put(count: Int, f: () -> MinuteRecord) = repeat(count) { if (out.size < n) out.add(f().copy(startMs = start + out.size * 60_000L)) }
+            fun walk(count: Int, pace: Int) = put(count) { val p = pace - 6 + r.nextInt(13); MinuteRecord(0, 1800, 30.0 + p * 0.62 + r.nextInt(14), 70.0, p, p, 18.0, 260.0) }
+            walk(5, 108)
+            while (out.size < n) {
+                when (r.nextInt(6)) {
+                    0 -> put(12 + r.nextInt(25)) { MinuteRecord(0, 1800, 1.4, 0.8, 0, 0, 89.0, 1.1 + r.nextInt(3) / 10.0) }                      // posé
+                    1 -> put(8 + r.nextInt(14)) { MinuteRecord(0, 1800, 9.0 + r.nextInt(20), 12.0, r.nextInt(12), 0, 14.0, 30.0) }                // debout
+                    else -> put(14 + r.nextInt(48)) { MinuteRecord(0, 1800, 4.0 + r.nextInt(9), 5.0, 0, 0, 79.0, 7.0 + r.nextInt(8)) }              // assis
+                }
+                walk(2 + r.nextInt(5), 55 + r.nextInt(40))
+                if (r.nextInt(3) == 0) walk(3 + r.nextInt(9), 98 + r.nextInt(24))
+            }
+            return out
+        }
+        // des jours ouvrés, sur trois semaines
+        val dates = listOf(16, 17, 18, 15, 14, 11, 10, 9, 8, 7, 4, 3, 2, 1)
+        DayDetail.all(dates.map { DayMinutes("2026-12-%02d".format(it), "ABC123", 1L, minutes(it)) })
+    }
+
+    @Composable
+    private fun Explorer(view: Int, minute: Int? = null, days: List<DayDetail>? = explored, help: Boolean = false) =
+        ExploreContent(days, true, view, {}, days?.firstOrNull()?.date, {}, minute, help)
+
+    @Test @Config(qualifiers = "fr-w393dp-h2560dp-xhdpi") fun explorer_journee() = shot("explorer_journee") { Explorer(0, 12 * 60 + 5, help = true) }
+    @Test @Config(qualifiers = "fr-w393dp-h2300dp-xhdpi") fun explorer_journee_sombre() = shot("explorer_journee_sombre", true) { Explorer(0) }
+    @Test @Config(qualifiers = "fr-w393dp-h2000dp-xhdpi") fun explorer_temps() = shot("explorer_temps") { Explorer(1) }
+    @Test @Config(qualifiers = "fr-w320dp-h2300dp-xhdpi") fun explorer_petit_ecran() = shot("explorer_petit_ecran", true) { Explorer(1) }
+    @Test fun explorer_vide() = shot("explorer_vide") { Explorer(0, days = emptyList()) }
+    @Test @Config(qualifiers = "fr-w320dp-h200dp-xhdpi") fun onglets() = shot("onglets") { TabBar(Tab.shown(true), Tab.EXPLORE) {} }
 
     private fun check(f: (CheckState) -> CheckState = { it }) = f(CheckState(true, true, true, false, "Samsung", listOf(
         BrandStep("a", "Batterie de l'appli : Non restreinte", "Infos sur l'appli > Batterie > Non restreinte."),

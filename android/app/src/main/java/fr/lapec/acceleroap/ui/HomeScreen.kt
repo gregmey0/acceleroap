@@ -132,7 +132,7 @@ fun HomeContent(s: HomeState, onStart: () -> Unit, onStop: () -> Unit, onOpenDay
                     Figure("Plus longue immobilité", duration(s.summary.longestStill), Modifier.weight(1f))
                 }
                 RibbonLegend()
-                Muted("Valeurs indicatives. Le téléphone posé sur un meuble compte ici comme « sans bouger » ; l'analyse, elle, l'écarte.")
+                Muted("Valeurs indicatives. Le téléphone posé sur un meuble compte ici comme « sans bouger » ; l'onglet Explorer le met à part.")
             }
         }
         if (!s.showResults) Muted("Vos résultats ne sont pas affichés pendant l'étude, pour ne pas influencer vos habitudes.", Modifier.padding(horizontal = 4.dp))

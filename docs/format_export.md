@@ -70,6 +70,7 @@ Volume : environ 8 Mo par journée de 8 h.
 | `pas` | | pas détectés (même algorithme que l'outil) |
 | `pas_compteur` | | pas du podomètre intégré |
 | `inclinaison_deg` | ° | angle entre le grand axe du téléphone et la verticale |
+| `ecart_type_max_mg` | mg | plus grand écart-type des trois axes ; repère un téléphone posé dans l'onglet *Explorer* (depuis la version 2.1 de l'appli) |
 
 Une même minute peut apparaître deux fois (pas confirmés après sa clôture) : il faut alors
 additionner les pas. L'outil recalcule tout à partir du signal brut et n'utilise ce

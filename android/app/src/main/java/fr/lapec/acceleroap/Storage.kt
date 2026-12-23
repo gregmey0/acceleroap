@@ -37,9 +37,13 @@ class Storage(private val context: Context) {
 
     fun appendEpoch(r: MinuteRecord, zone: ZoneId) {
         val f = File(dayDir(dateOf(r.startMs, zone)), "epochs_60s.csv")
-        val newFile = !f.exists()
-        f.appendText((if (newFile) MinuteRecord.HEADER + "\n" else "") + r.toCsv() + "\n")
+        // un fichier commencé par une version antérieure garde ses colonnes
+        val header = if (f.exists()) f.bufferedReader().use { it.readLine() } else null
+        f.appendText((if (header == null) MinuteRecord.HEADER + "\n" else "") + r.toCsv(sd = header == null || header == MinuteRecord.HEADER) + "\n")
     }
+
+    /** Taille du fichier des minutes : change à chaque nouvelle minute. */
+    fun epochsBytes(date: String): Long = File(File(root, date), "epochs_60s.csv").length()
 
     fun appendHwSteps(tMs: Long, cumul: Double, zone: ZoneId) {
         val f = File(dayDir(dateOf(tMs, zone)), "pas_compteur.csv")
