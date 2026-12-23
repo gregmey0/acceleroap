@@ -430,7 +430,7 @@ def render_page(payload: dict | None, vue: str = "") -> str:
     font = base64.b64encode((STATIC / "atkinson-hyperlegible-next.woff2").read_bytes()).decode("ascii")
     data = "null" if payload is None else json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     scripts = static("graphes.js") + "\n" + static("resultats.js") + "\n" + static("validation.js") + "\n" + static("avance.js") + "\n" \
-        + (static("etude.js") if payload is None else "if (DATA) App.start();")
+        + (static("etude.js") + "\n" + static("etudes.js") if payload is None else "if (DATA) App.start();")
     return (static("page.html")
             .replace("/*__CSS__*/", static("page.css").replace("__POLICE__", font))
             .replace("/*__STATS__*/", static("stats.js"))

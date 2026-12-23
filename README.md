@@ -97,6 +97,7 @@ python -m acceleroap interface
 
 | Page | Pour quoi faire |
 |---|---|
+| Mes études | à l'ouverture : choisir, créer ou rejoindre une étude |
 | Vue d'ensemble | dernière journée de chacun, points à vérifier, journée moyenne |
 | Participants | fiche (code, groupe, sexe, âge, IMC, colonnes libres), écrite dans `participants.csv` |
 | Suivi du recueil | calendrier des journées reçues, valides, incomplètes ou exclues ; réglages des téléphones |
@@ -108,7 +109,8 @@ python -m acceleroap interface
 | Bilan individuel | une page A4 par participant, à imprimer ou à enregistrer en PDF |
 | Tableau | valeurs par journée, participant ou participant × semaine ; export CSV |
 | Préparer les téléphones | codes QR de réglage |
-| Réglages | origine des données, règles d'analyse, autres études |
+| Équipe | travailler à plusieurs, ou sur deux ordinateurs |
+| Réglages | dépôt, période retenue, règles d'analyse, remise à zéro |
 
 Chaque figure s'exporte en PNG (300 ppp) ou en SVG. L'option *Ramener à 8 h de port* rend comparables
 des journées de durées différentes.
@@ -138,6 +140,7 @@ Ces calculs sont vérifiés contre scipy et par simulation (`analyse/tests/test_
 | `rapports/bilan_<code>.html` | un bilan par participant, avec ses seules données |
 | `participants.csv` | la fiche (données personnelles : à protéger) |
 | `etude.json`, `parametres.toml` | réglages de l'étude, jamais de mot de passe |
+| `avant_remise_a_zero/` | anciennes versions de l'étude, chacune ouvrable |
 | `archives_recues/` | copie des archives Nextcloud |
 | `classes_apprises/` | grilles d'annotation et résultats de l'apprentissage, si vous l'utilisez |
 
@@ -146,6 +149,32 @@ journées restent dans la base et le logiciel le signale. Une journée renvoyée
 Une base de la version 1 s'ouvre directement : elle est copiée, mise à niveau, puis recalculée.
 
 Placez ce dossier hors du dossier de dépôt, là où vous seul avez accès.
+
+### Plusieurs études
+
+À l'ouverture, **Mes études** montre chaque étude avec son contenu, son dépôt et ses réglages. Une
+étude = un dossier sur l'ordinateur : base, fiche, règles d'analyse, réglages des téléphones, résultats.
+*Changer d'étude*, en haut du menu, y ramène.
+
+![Le choix de l'étude à l'ouverture](docs/logiciel/mes_etudes.png)
+
+**Un second dépôt ne crée pas une seconde étude.** Si l'adresse du dépôt change dans une étude qui
+contient déjà des journées, le logiciel demande : créer une étude séparée, ou ajouter à celle-ci ?
+
+Dans *Réglages*, « Ce que l'étude retient du dépôt » fixe la période et, au besoin, les seuls
+participants de la fiche. Deux études peuvent ainsi partager le même dépôt.
+
+### Remettre une étude à zéro
+
+*Réglages*, **Remettre à zéro** : l'étude repart vide et ignore tout ce qui a été mesuré avant la date
+et l'heure choisies (maintenant, ou le début du vrai recueil), même si c'est encore sur le dépôt ou
+sur un téléphone.
+
+* C'est l'heure de la mesure qui compte, pas celle de l'envoi. Pour le premier jour, seul le signal
+  enregistré après l'heure choisie est gardé.
+* Rien n'est effacé. L'ancienne version (base, résultats, copie des archives) est rangée dans
+  `avant_remise_a_zero/` et s'ouvre comme une étude. Les archives restent sur Nextcloud.
+* Les réglages sont conservés ; la fiche des participants aussi, sauf si vous décochez la case.
 
 ### Comparer le téléphone à un capteur
 
@@ -175,27 +204,44 @@ du logiciel ». Les autres pages de résultats ne changent pas.
 * Les fichiers `.cwa` que les versions 1.5 et 2.0 lisaient dans le dossier sont repris : appariés si le
   participant a aussi un téléphone, sinon mis de côté sans être effacés.
 
-### Plusieurs investigateurs
+### Plusieurs investigateurs, ou deux ordinateurs
 
-1. Le propriétaire du dossier de dépôt le **partage** avec le compte Nextcloud de l'autre
-   investigateur (partage interne, pas le lien de dépôt public). **Lecture seule** suffit :
-   l'outil ne fait que lire et télécharger les archives.
-2. Chaque investigateur crée **son** mot de passe d'application (Paramètres personnels >
-   Sécurité) et prend **son** adresse WebDAV (Fichiers > Paramètres des fichiers > WebDAV) :
-   elle contient son propre identifiant. Il y ajoute le chemin du dossier tel qu'il apparaît
-   dans **ses** fichiers (par exemple `…/dav/files/SON_ID/AcceleroAP_depot`, ou
-   `…/Partagés avec moi/AcceleroAP_depot` selon le serveur ; espaces et accents acceptés).
-3. Chacun tient sa base sur son ordinateur, dans un dossier auquel lui seul a accès. Avec le
-   même fichier de paramètres et la même version de l'outil, les résultats sont identiques.
-   Ne faites pas écrire deux personnes dans une même base SQLite synchronisée par Nextcloud
-   (copies en conflit, base abîmée). Pour partager les résultats, l'un met à jour la base et
-   dépose l'Excel, `explorateur.html` et les bilans dans un dossier partagé entre vous seuls.
-4. La fiche des participants (`participants.csv`) : une seule personne la modifie ; l'autre
-   en reçoit une copie (dossier partagé restreint), indiquée dans *Réglages*.
+Chacun a le logiciel et sa base sur son ordinateur. Ce qui est partagé, par la page *Équipe*, ce sont
+les décisions : réglages, règles d'analyse, fiche des participants, journées exclues, plages retirées.
+La base n'est pas partagée : chacun la calcule à partir des mêmes archives, avec les mêmes règles, et
+obtient les mêmes résultats.
 
-Chaque compte qui a accès au dépôt voit toutes les archives (données de santé) : listez les
-investigateurs ayant accès dans le protocole et le registre du DPO, et retirez le partage en
-fin d'étude.
+![La page Équipe](docs/logiciel/equipe.png)
+
+**Le premier investigateur**
+1. *Équipe*, **Partager cette étude**. Le logiciel propose un dossier Nextcloud à côté du dépôt
+   (`…_equipe`) et le crée.
+2. Dans Nextcloud, partagez ce dossier avec le compte de votre collègue, **avec le droit de modification**.
+3. Partagez aussi le dossier de dépôt avec son compte (partage interne, pas le lien de dépôt public).
+   La lecture suffit.
+
+**Son collègue**
+4. Il crée son mot de passe d'application (Paramètres personnels > Sécurité).
+5. Dans le logiciel, **Rejoindre une étude partagée** : adresse WebDAV du dossier d'équipe telle qu'elle
+   apparaît dans SES fichiers (elle contient son identifiant), identifiant, mot de passe d'application.
+
+Pour un second ordinateur avec le même compte, l'étape 5 suffit. Un dossier du réseau peut remplacer
+Nextcloud.
+
+* L'échange se fait à chaque actualisation, après chaque modification, et avec *Synchroniser*. Tant que
+  le mot de passe n'a pas été donné, les modifications attendent sur l'ordinateur.
+* Si deux personnes changent la même valeur, celle déjà partagée est gardée et le logiciel le signale.
+* Le journal de l'équipe garde qui a changé quoi, sans aucune valeur de la fiche.
+* Une remise à zéro s'applique à toute l'équipe.
+* Installez tous la même version du logiciel.
+* Les fichiers des capteurs (Axivity, ActiGraph) ne sont pas partagés : ajoutez-les sur chaque
+  ordinateur qui en a besoin. Les plages retirées, elles, sont partagées.
+* Ne placez pas la base elle-même (`.sqlite`) dans un dossier synchronisé et ouvert par deux personnes :
+  elle serait abîmée.
+
+Le dossier d'équipe contient la fiche des participants (données personnelles) et le dépôt toutes les
+archives (données de santé) : ne les ouvrez qu'aux investigateurs inscrits dans le protocole et le
+registre du DPO, et retirez les partages en fin d'étude.
 
 ### Ligne de commande
 

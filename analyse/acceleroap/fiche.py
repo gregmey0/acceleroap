@@ -179,8 +179,9 @@ def save_register(df: pd.DataFrame, path: str | Path) -> Path:
     return p
 
 
-def codes_in_results(folder: str | Path) -> set[str]:
-    """Codes présents dans les données analysées (base SQLite ou synthese_jours.csv)."""
+def codes_in_results(folder: str | Path, window=None) -> set[str]:
+    """Codes présents dans les données analysées (base SQLite ou synthese_jours.csv), ou seulement
+    ceux que l'étude retient (`window`, recueil.py)."""
     folder = Path(folder)
     codes: set[str] = set()
     try:
@@ -188,7 +189,7 @@ def codes_in_results(folder: str | Path) -> set[str]:
         for db in folder.glob("*.sqlite"):
             con = sqlite3.connect(db)
             try:
-                codes |= {str(r[0]) for r in con.execute("SELECT DISTINCT participant FROM jours")}
+                codes |= {str(p) for p, d in con.execute("SELECT DISTINCT participant, date FROM jours") if window is None or window.day(d)}
             except sqlite3.Error:
                 pass
             finally:

@@ -32,6 +32,7 @@ from .analyse import MINUTE_COLUMNS, analyse_participant, participant_summary
 from .capteurs import EXTENSIONS, pairs
 from .capteurs import refresh as refresh_sensors
 from .lecture import find_exports, merge_exports, peek_export, read_export
+from .recueil import trim, window
 
 SCHEMA = 3
 DATA_TABLES = ("jours", "profil_horaire", "minutes", "qualite")
@@ -59,7 +60,9 @@ def _fingerprint(path: Path) -> str:
 
 def _params_hash(cfg: dict) -> str:
     """Empreinte des seuls paramètres qui changent les résultats."""
-    useful = {k: v for k, v in cfg.items() if k not in ("sorties", "nextcloud")}
+    useful = {k: v for k, v in cfg.items() if k not in ("sorties", "nextcloud", "recueil")}
+    if (cfg.get("recueil") or {}).get("debut"):       # la fin et les participants ne changent aucun calcul
+        useful["debut"] = cfg["recueil"]["debut"]
     return hashlib.sha1(json.dumps(useful, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -260,6 +263,8 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
             log(f"{len(others)} fichier(s) de capteur laissé(s) de côté : l'étude lit les téléphones. "
                 "Pour comparer un participant, ajoutez son fichier dans la page « Analyse comparative ».")
         now = dt.datetime.now().isoformat(timespec="seconds")
+        win, sign, n_out = window(cfg), json.dumps(cfg.get("recueil") or {}, sort_keys=True), 0
+        moved_window = infos.get("recueil", "") != sign
         present: dict[str, dict] = {}
         touched: set[tuple[str, str]] = set()
         pending: dict[str, tuple] = {}
@@ -271,6 +276,8 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
             key = str(p.resolve())
             fp = _fingerprint(p)
             old = key if known.get(key, {}).get("fp") == fp else by_fp.get(fp)
+            if old == key and moved_window:
+                old = None                     # période ou participants changés : l'archive est reconsidérée
             if old is not None and (old == key or not Path(old).exists()):
                 # déjà analysée (éventuellement déplacée depuis) : rien à recalculer
                 e = known[old]
@@ -287,13 +294,24 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
             except Exception as e:  # archive illisible (envoi interrompu…)
                 log(f"  Fichier ignoré ({p.name}) : {e}")
                 continue
-            keys = [(pid, src) for pid, src, _ in info]
+            info = [(pid, src, [d for d in ds if win.day(d)]) for pid, src, ds in info if win.person(pid)]
+            keys = [(pid, src) for pid, src, ds in info if ds]
+            if not keys:                       # hors de l'étude : ni calculée, ni oubliée
+                n_out += 1
+                if key in known:
+                    present[key] = known[key]
+                continue
             dates = sorted({d for *_, ds in info for d in ds})
+            if key in known and known[key]["fp"] == fp and set(keys) <= set(known[key]["keys"]) and set(dates) <= set(known[key]["dates"]):
+                present[key] = known[key]      # déjà analysée en entier
+                continue
             present[key] = {"fp": fp, "keys": keys, "dates": dates, "absente": False}
             touched.update(keys)
             n_new += 1
             pending[key] = (key, fp, *_join_keys(keys), "|".join(dates), now)
 
+        if n_out:
+            log(f"{n_out} archive(s) hors de l'étude ({_window_text(win)}) : laissée(s) de côté.")
         # archives qui ne sont plus dans le dossier : leurs journées restent dans la base
         gone = {k: v for k, v in known.items() if k not in present}
         if gone:
@@ -334,7 +352,7 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
         refresh_sensors(con, cfg, phash, full, log, step, stop)
         if not failed:
             for k, v in (("parametres", phash), ("version_outil", __version__),
-                         ("parametres_json", json.dumps(cfg, ensure_ascii=False, default=str))):
+                         ("parametres_json", json.dumps(cfg, ensure_ascii=False, default=str)), ("recueil", sign)):
                 con.execute("INSERT OR REPLACE INTO infos VALUES (?, ?)", (k, v))
             con.execute("DELETE FROM infos WHERE cle='a_recalculer'")
         con.execute("INSERT OR REPLACE INTO infos VALUES ('derniere_mise_a_jour', ?)", (now,))
@@ -344,6 +362,14 @@ def update_database(input_dir: str | Path, db_path: str | Path, cfg: dict, full:
         return {"participants_mis_a_jour": sorted(set(updated)), "en_erreur": failed, "archives_absentes": len(gone)}
     finally:
         con.close()
+
+
+def _window_text(w) -> str:
+    def fr(d):
+        return dt.date.fromisoformat(d).strftime("%d/%m/%Y")
+    out = [f"mesures à partir du {fr(w.start)}"] if w.start else []
+    out += [f"jusqu'au {fr(w.end)}"] if w.end else []
+    return ", ".join(out + (["participants de la fiche seulement"] if w.codes is not None else []))
 
 
 def _split(s) -> list[str]:
@@ -361,12 +387,17 @@ def _join_keys(keys) -> tuple[str, str]:
 
 def _compute(con, pid: str, src: str, present: dict, gone: dict, cfg: dict, phash: str, now: str, log) -> None:
     """Recalcule un participant à partir de ses archives présentes et range le résultat."""
-    files = [Path(k) for k, v in present.items() if (pid, src) in v["keys"]]
+    start = window(cfg).start                  # un changement de début recalcule tout : inutile de relire avant
+    files = [Path(k) for k, v in present.items() if (pid, src) in v["keys"]
+             and (not start or not v["dates"] or max(v["dates"]) >= start)]
     exports = []
     for f in files:
         exports.extend(e for e in read_export(f, cfg) if e.participant == pid and e.source == src)
     merged = merge_exports(exports)
     if (pid, src) not in merged:
+        return
+    trim(merged[(pid, src)], window(cfg))
+    if not merged[(pid, src)].days:
         return
     r = analyse_participant(merged[(pid, src)], cfg, log=log)
     days = pd.DataFrame(r.days)
@@ -438,7 +469,8 @@ def _apply_exclusions(days: pd.DataFrame, excl: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- lecture et exports
-def read_tables(con) -> dict[str, pd.DataFrame]:
+def read_tables(con, cfg: dict | None = None) -> dict[str, pd.DataFrame]:
+    """Tables de la base. Avec `cfg`, seulement ce que l'étude retient (période, participants)."""
     def table(name, order):
         return pd.read_sql(f'SELECT * FROM "{name}" ORDER BY {order}', con) if _table_exists(con, name) else pd.DataFrame()
     t = {"jours": table("jours", "participant, source, date"),
@@ -455,6 +487,19 @@ def read_tables(con) -> dict[str, pd.DataFrame]:
         for name in DATA_TABLES:
             if not t[name].empty:
                 t[name] = t[name][(t[name]["source"] == "telephone") | t[name]["participant"].isin(paired)].reset_index(drop=True)
+    win = window(cfg)
+    if not win.open:
+        for name in ("jours", "profil_horaire", "minutes", "exclusions", "retraits"):
+            if name == "exclusions" and not t[name].empty:      # date vide : tout le participant
+                whole = t[name]["date"] == ""
+                t[name] = pd.concat([win.rows(t[name][~whole]), t[name][whole]], ignore_index=True)
+            else:
+                t[name] = win.rows(t[name])
+        if not t["qualite"].empty and not t["jours"].empty:
+            t["qualite"] = t["qualite"][t["qualite"]["participant"].isin(set(t["jours"]["participant"]))].reset_index(drop=True)
+        if t["capteurs"]:
+            seen = set(t["jours"]["participant"]) if not t["jours"].empty else set()
+            t["capteurs"] = [r for r in t["capteurs"] if r["participant"] in seen]
     if not t["jours"].empty:
         t["jours"]["jour_valide"] = t["jours"]["jour_valide"].astype(bool)
         t["jours"] = _apply_exclusions(t["jours"], t["exclusions"])
@@ -485,7 +530,7 @@ def export_results(con, out_dir: Path, db_path: Path, cfg: dict, log, depot=None
     """Excel complet, page de résultats et bilans individuels, à côté de la base."""
     from .etude import study_title
     from .explorateur import find_participants_file, write_page
-    t = read_tables(con)
+    t = read_tables(con, cfg)
     days = t["jours"]
     if days.empty:
         log("La base ne contient encore aucune journée.")

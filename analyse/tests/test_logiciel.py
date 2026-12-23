@@ -78,9 +78,10 @@ def test_parcours_etude(app, tmp_path):
     assert set(call("donnees")[1]["groupements"]) == {"groupe", "service"}
     codes = call("participants/codes", {"nombre": 5})[1]["codes"]
     assert len(set(codes)) == 5 and all(codeqr.CODE_RE.match(c) for c in codes)
-    # l'étude est retrouvée au lancement suivant
+    # au lancement suivant, l'étude est proposée, sans être ouverte d'office
     from acceleroap.serveur import Study
-    assert Study().db == (tmp_path / "etude" / etude.DB_NAME).resolve()
+    st2 = Study()
+    assert st2.db is None and st2.state()["etudes"][0]["chemin"] == str((tmp_path / "etude" / etude.DB_NAME).resolve())
 
 
 def test_mot_de_passe_jamais_ecrit(app, tmp_path):

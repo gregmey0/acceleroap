@@ -27,6 +27,8 @@ a{color:var(--accent)}
 #rail .marque{display:flex;align-items:center;gap:10px;padding:0 8px 4px;font-weight:700;font-size:18px;color:#fff}
 #rail .marque svg{width:30px;height:30px;flex:none}
 #rail .etude{padding:4px 8px 14px;color:#a9c4ca;font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}
+#rail .etude button{width:auto;display:inline-block;padding:2px 0;margin:4px 0 0;color:#fff;font-size:13px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#6f959d}
+#rail .etude button:hover{background:none;text-decoration-color:#fff}#rail .etude .equ{display:block;color:#a9c4ca;text-decoration:none}
 #rail .groupe{margin:12px 8px 4px;color:#8fb0b7;font-size:13px}
 #rail button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;
 padding:8px;border-radius:var(--r);cursor:pointer;line-height:1.25}
@@ -66,7 +68,7 @@ display:inline-flex;align-items:center;gap:8px;text-decoration:none;line-height:
 .btn.mini{padding:3px 9px;font-size:13.5px}
 label.ch{display:grid;gap:3px;font-size:13.5px;color:var(--encre2)}
 label.ch>span{font-weight:600}
-input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input[type=search],select,textarea{font:inherit;color:var(--encre);
+input[type=text],input[type=password],input[type=number],input[type=date],input[type=datetime-local],input[type=time],input[type=search],select,textarea{font:inherit;color:var(--encre);
 background:var(--surface);border:1px solid #a9b9be;border-radius:var(--r);padding:6px 9px;min-width:0;max-width:100%}
 input:hover,select:hover,textarea:hover{border-color:var(--accent)}
 input[aria-invalid=true]{border-color:var(--ale);background:var(--alef)}
@@ -194,6 +196,14 @@ max-width:320px;white-space:pre-line}
 .journal{font-size:13px;max-height:180px;overflow:auto;white-space:pre-wrap;background:#f5f8f9;border-radius:var(--r);padding:8px 10px;margin:8px 0;overflow-wrap:anywhere}
 .accueil{max-width:760px;margin:6vh auto 0}
 .accueil h1{font-size:34px;margin-bottom:10px}
+.accueil.large{max-width:1080px;margin-top:3vh}
+.etudes{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:14px}
+.etu{background:var(--surface);border-radius:8px;padding:18px 22px}
+.etu .haut{display:flex;gap:6px 16px;align-items:baseline;flex-wrap:wrap}.etu h2{margin:0;font-size:20px;overflow-wrap:anywhere}
+.etu p{margin:4px 0 0}.etu .chemin{overflow-wrap:anywhere}
+.etu dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px 22px;margin:14px 0 16px;padding-top:12px;border-top:1px solid var(--trait2)}
+.etu dt{font-size:13px;color:var(--encre2)}.etu dd{margin:0;overflow-wrap:anywhere}
+.etu .rang{align-items:center}
 .accueil .entree{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:22px 0}
 .accueil .entree button{font:inherit;text-align:left;border:1px solid #a9c3c8;background:var(--surface);border-radius:8px;padding:16px;cursor:pointer;color:var(--encre)}
 .accueil .entree button:hover{border-color:var(--accent);background:#f6fbfb}
