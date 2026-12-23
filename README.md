@@ -156,6 +156,8 @@ Placez ce dossier hors du dossier de dépôt, là où vous seul avez accès.
 étude = un dossier sur l'ordinateur : base, fiche, règles d'analyse, réglages des téléphones, résultats.
 *Changer d'étude*, en haut du menu, y ramène.
 
+![Le choix de l'étude à l'ouverture](docs/logiciel/mes_etudes.png)
+
 **Un second dépôt ne crée pas une seconde étude.** Si l'adresse du dépôt change dans une étude qui
 contient déjà des journées, le logiciel demande : créer une étude séparée, ou ajouter à celle-ci ?
 
@@ -208,6 +210,8 @@ Chacun a le logiciel et sa base sur son ordinateur. Ce qui est partagé, par la 
 les décisions : réglages, règles d'analyse, fiche des participants, journées exclues, plages retirées.
 La base n'est pas partagée : chacun la calcule à partir des mêmes archives, avec les mêmes règles, et
 obtient les mêmes résultats.
+
+![La page Équipe](docs/logiciel/equipe.png)
 
 **Le premier investigateur**
 1. *Équipe*, **Partager cette étude**. Le logiciel propose un dossier Nextcloud à côté du dépôt
